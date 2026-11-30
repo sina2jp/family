@@ -7,6 +7,7 @@
   var HUB_KEY = 'familyApps.hub.v1'; // grown-up laptop only: which optional steps were skipped
   var SITE = PREVIEW ? 'https://sina2jp.github.io/' : new URL('../', location.href).href;
   var HUB_URL = PREVIEW ? 'https://sina2jp.github.io/family/' : new URL('./', location.href).href.split('#')[0];
+  var HUB_VERSION = '1.2.0';
   var APPS = [
     { id: 'math', name: 'Math Arena', path: 'math-arena/', icon: 'medallion_light', color: '#b8860b' },
     { id: 'language', name: 'Language Quest', path: 'language-quest/', icon: 'medallion_forest', color: '#2f7d3b' },
@@ -207,7 +208,9 @@
   function next(id) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].id === id) { for (var j = i + 1; j < STEPS.length; j++) if (!stepState(STEPS[j].id).done) return STEPS[j].id; } return ''; }
   function currentRewards() {
     var r = readJSON(K.rewards), ws = (r && r.wallet) || {};
-    var list = (r && Array.isArray(r.rewards) && r.rewards.length ? r.rewards : FW.DEFAULT_REWARDS).map(function (x) { return { id: x.id, emoji: x.emoji, text: x.text, cost: (ws.costs && ws.costs[x.id]) || 1 }; });
+    var conf = !!(r && r.tokens && typeof r.tokens === 'object'), tk = (r && r.tokens) || {}, tp = tk.ticketPrice || 6, tri = tk.triforceTokens != null ? tk.triforceTokens : 6;
+    // a reward's own price, else the ticket price; before token settings exist, an old cost of N Triforces = N x 6
+    var list = (r && Array.isArray(r.rewards) && r.rewards.length ? r.rewards : FW.DEFAULT_REWARDS).map(function (x) { var c = (ws.costs && ws.costs[x.id]) || 1; return { id: x.id, emoji: x.emoji, text: x.text, cost: c, price: (tk.prices && tk.prices[x.id]) || (!conf && ws.costs && ws.costs[x.id] ? Math.max(1, c * (tri || tp)) : tp) }; });
     return { list: list, weeklyCap: r && r.weeklyCap != null ? r.weeklyCap : 5, appsInSet: ws.appsInSet || FW.DEFAULT_SETTINGS.appsInSet.slice(), per: (ws.perApp && ws.perApp.math) || 3, noRepeats: ws.noRepeats !== false, onceDailyCap: ws.onceDailyCap != null ? ws.onceDailyCap : 6 };
   }
   function rewardsBody() {
@@ -218,7 +221,7 @@
       rows.appendChild(h('div.rewardrow' + (pet ? '.pet' : ''), null,
         h('input.inp.emoji', { value: r.emoji, maxLength: 4, 'aria-label': 'Emoji', on: { input: function (e) { r.emoji = e.target.value; } } }),
         h('input.inp.rtext', { value: r.text, maxLength: 80, 'aria-label': 'Reward', on: { input: function (e) { r.text = e.target.value; } } }),
-        h('select.inp.cost', { 'aria-label': 'Cost', on: { change: function (e) { r.cost = Number(e.target.value); } } }, [1, 2, 3, 4, 5].map(function (n) { return h('option', { value: n, text: n + ' Triforce' + (n > 1 ? 's' : ''), selected: r.cost === n }); })),
+        h('label.price', null, h('input.inp.num', { type: 'number', min: 1, max: 100, value: r.price, 'aria-label': 'Price in tokens', on: { input: function (e) { r.price = Number(e.target.value); } } }), h('span', { text: ' 🪙' })),
         h('button.btn.icon', { title: 'Remove', 'aria-label': 'Remove reward', text: '×', on: { click: function () { cur.list.splice(i, 1); route(); } } }),
         pet ? h('p.hint', { text: 'Rename this one with your pet\'s name, e.g. "Play time with Biscuit". Names stay private: they live only in your Sheet and his laptop.' }) : null));
     });
@@ -227,9 +230,9 @@
     var apps = h('div.apps', null, APPS.map(function (a) {
       return h('label.check', null, h('input', { type: 'checkbox', checked: cur.appsInSet.indexOf(a.id) >= 0, on: { change: function (e) { var s = cur.appsInSet.filter(function (x) { return x !== a.id; }); if (e.target.checked) s.push(a.id); cur.appsInSet = APPS.map(function (x) { return x.id; }).filter(function (x) { return s.indexOf(x) >= 0; }); } } }), appIcon(a, 22), a.name);
     }));
-    return [h('p', { text: 'He earns shards in each app. One Triforce (a full set) buys a reward ticket; you approve it here or with the PIN on his laptop.' }),
+    return [h('p', { text: 'Tickets cost tokens (🪙): 1 hour of learning = 6 🪙 = 1 reward. He earns 1 token for every 10 minutes of learning (see Time & tokens), and +6 for every full Triforce of shards. You approve tickets here or with the PIN on his laptop.' }),
       rows,
-      cur.list.length < 8 ? h('button.btn.link', { text: '+ Add a reward', on: { click: function () { cur.list.push({ id: 'r' + Date.now().toString(36), emoji: '🎁', text: 'New reward', cost: 1 }); route(); } } }) : null,
+      cur.list.length < 8 ? h('button.btn.link', { text: '+ Add a reward', on: { click: function () { cur.list.push({ id: 'r' + Date.now().toString(36), emoji: '🎁', text: 'New reward', cost: 1, price: 6 }); route(); } } }) : null,
       h('div.row.wrap', null, h('label.lbl.inline', null, 'Tickets per week (all apps): ', cap), h('label.lbl.inline', null, 'Shards from each app per Triforce: ', per)),
       h('p.lbl', { text: 'Apps that count toward a Triforce' }), apps,
       h('div.policy', null,
@@ -251,9 +254,11 @@
     if (!cur.appsInSet.length) { say('rewards', 'Pick at least one app.', true); return route(); }
     var per = Math.max(1, Math.min(6, Math.round(cur.per) || 3)), perApp = {}, costs = {};
     APPS.forEach(function (a) { perApp[a.id] = per; });
-    cur.list.forEach(function (r) { costs[String(r.id).slice(0, 40)] = Math.max(1, Math.min(5, r.cost || 1)); });
-    var old = readJSON(K.rewards) || {};
-    FS.setSetting(K.rewards, { version: 1, enabled: old.enabled !== false, tokensPerTicket: old.tokensPerTicket || 3, weeklyCap: Math.max(0, Math.min(14, Math.round(cur.weeklyCap))), rewards: list, updatedAt: new Date().toISOString(), wallet: { mode: 'balanced', appsInSet: cur.appsInSet.slice(), perApp: perApp, costs: costs, noRepeats: cur.noRepeats !== false, onceDailyCap: Math.max(0, Math.min(50, Math.round(Number(cur.onceDailyCap)))) } });
+    var old = readJSON(K.rewards) || {}, prices = {}, defPrice = (old.tokens && old.tokens.ticketPrice) || 6;
+    // own prices only where they differ from the ticket price (the rest follow it); costs (in Triforces) for older app copies
+    cur.list.forEach(function (r) { var pr = Math.max(1, Math.min(100, Math.round(Number(r.price) || defPrice))); if (pr !== defPrice) prices[String(r.id).slice(0, 40)] = pr; costs[String(r.id).slice(0, 40)] = Math.max(1, Math.min(5, Math.ceil(pr / 6))); });
+    var tokensObj = FW.makeTokenSettings(old.tokens, { prices: prices });
+    FS.setSetting(K.rewards, { version: 1, enabled: old.enabled !== false, tokensPerTicket: old.tokensPerTicket || 3, weeklyCap: Math.max(0, Math.min(14, Math.round(cur.weeklyCap))), rewards: list, tokens: tokensObj, updatedAt: new Date().toISOString(), wallet: { mode: 'balanced', appsInSet: cur.appsInSet.slice(), perApp: perApp, costs: costs, noRepeats: cur.noRepeats !== false, onceDailyCap: Math.max(0, Math.min(50, Math.round(Number(cur.onceDailyCap)))) } });
     ui.rewardsDraft = null;
     say('rewards', /our pet/i.test(JSON.stringify(list)) ? 'Saved. Tip: rename "Play time with our pet".' : 'Saved for all 4 apps.');
     ui.open = /our pet/i.test(JSON.stringify(list)) ? 'rewards' : next('rewards');
@@ -324,9 +329,9 @@
 
   // ---------- dashboard (his week, from the mirror) ----------
   function mirrorStore() {
-    var m = FS.mirror(), map = {};
+    var m = FS.mirror(), map = {}, rules = FS.rules();
     for (var k in m.items) map[k] = m.items[k].raw;
-    return { getItem: function (k) { return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : null; }, setItem: function () {}, removeItem: function () {} };
+    return { getItem: function (k) { if (Object.prototype.hasOwnProperty.call(map, k)) return map[k]; return rules[k] && rules[k].owner === 'kid' ? null : raw(k); }, setItem: function () {}, removeItem: function () {} };
   }
   function withMirror(fn) { var saved = window.__HUB_FW_STORAGE__ || null; FW.configure({ storage: mirrorStore() }); try { return fn(); } finally { FW.configure({ storage: saved }); } }
   function summary(app) { var it = FS.mirror().items[FS.summaryKey(app)]; return it && it.value; }
@@ -340,11 +345,140 @@
     if (app === 'music') { if (w.practiceMin != null) bits.push(w.practiceMin + ' min practice'); if (w.piecesPracticed != null) bits.push(w.piecesPracticed + (w.piecesPracticed === 1 ? ' piece' : ' pieces')); }
     return bits.join(' · ') || '—';
   }
+  // ---------- 1.2: Time & tokens (first on the dashboard) ----------
+  var DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function dayLabel(d) { var p = d.split('-'); var x = new Date(+p[0], +p[1] - 1, +p[2], 12); return DN[x.getDay()] + ' ' + x.toLocaleDateString([], { month: 'short', day: 'numeric' }); }
+  function timeData() {
+    return withMirror(function () {
+      var tok = FW.tokens(), td = FW.timeToday(), weeks = [0, 1, 2, 3].map(function (i) { return FW.timeWeek(i); });
+      return { tok: tok, td: td, wk: weeks[0], weeks: weeks, dev: FW.timeByDevice(weeks[0].from, weeks[0].to), devToday: FW.timeByDevice(td.day, td.day), ledger: FW.tokenLedger({ limit: 40 }), ts: FW.tokenSettings() };
+    });
+  }
+  function csvFor() {
+    var rows = withMirror(function () { return FW.timeDays(70); });
+    var lines = ['date,math_min,language_min,code_min,music_min,total_min,tokens,missed_day'];
+    rows.forEach(function (r) { lines.push([r.day, r.apps.math, r.apps.language, r.apps.code, r.apps.music, r.minutes, r.tokens, r.missed || 0].join(',')); });
+    return lines.join('\n') + '\n';
+  }
+  function downloadCsv() {
+    var text = csvFor(), name = 'learning-time-' + new Date().toISOString().slice(0, 10) + '.csv';
+    try {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+      a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      say('time', 'Downloaded ' + name + ' (last 10 weeks).');
+    } catch (e) { say('time', 'This browser could not download the file.', true); }
+    ui.csv = text;
+    route();
+  }
+  function timeCard() {
+    var D = timeData(), td = D.td, ts = D.ts;
+    var card = h('section.card.timecard', { id: 'time' });
+    card.appendChild(h('div.sechead', null, h('h2', { text: 'Time & tokens' }), h('span.big', { text: '🪙 ' + D.tok.balance + ' saved' })));
+    var max = Math.max(td.perMinutes * 3, 1);
+    APPS.forEach(function (a) { max = Math.max(max, td.apps[a.id] || 0); });
+    card.appendChild(h('div.todaybars', null, APPS.map(function (a) {
+      var m = td.apps[a.id] || 0;
+      return h('div.tbar', { 'data-app': a.id }, appIcon(a, 26), h('b', { text: a.name }), h('span.track', null, h('span.fill', { style: 'width:' + Math.min(100, Math.round(m / max * 100)) + '%;background:' + a.color })), h('span.tmin', { text: m + ' min' }));
+    })));
+    card.appendChild(h('div.tsum', null,
+      h('div', null, h('b', { text: td.minutes + '/' + td.goal }), h('small', { text: 'min today (goal)' })),
+      h('div', null, h('b', { text: '🪙 ' + td.tokens }), h('small', { text: 'tokens today (max ' + td.dailyMax + ')' })),
+      h('div', null, h('b', { text: td.capped ? 'Max ✔' : td.nextIn + ' min' }), h('small', { text: td.capped ? 'daily max reached' : 'to the next token' }))));
+    card.appendChild(h('p.small.muted', { text: 'All 4 apps and all his laptops count. Credited automatically; nothing for him to collect.' + (td.atRisk ? ' Today is still under ' + td.missedGoal + ' min.' : '') }));
+    // this week: days x apps
+    var SHORT = { math: 'Math', language: 'Lang.', code: 'Code', music: 'Music' };
+    var tbl = h('table.weektbl', null, h('thead', null, h('tr', null, h('th', { text: 'This week' }), APPS.map(function (a) { return h('th', null, h('span.long', { text: a.name.split(' ')[0] }), h('span.short', { text: SHORT[a.id] || a.name })); }), h('th', { text: 'Total' }), h('th', null, h('span.long', { text: '🪙 Tokens' }), h('span.short', { text: '🪙' })))));
+    var tb = h('tbody');
+    D.wk.days.forEach(function (d) {
+      var future = d.day > td.day;
+      var dl = dayLabel(d.day), dls = dl.replace(/ [A-Z][a-z]{2} /, ' ');
+      tb.appendChild(h('tr' + (d.day === td.day ? '.today' : '') + (future ? '.future' : ''), { 'data-day': d.day }, h('td', null, h('span.long', { text: dl }), h('span.short', { text: dls })), APPS.map(function (a) { return h('td', { text: future ? '' : d.apps[a.id] ? String(d.apps[a.id]) : '·' }); }), h('td', null, h('b', { text: future ? '' : String(d.minutes) })), h('td', { text: future ? '' : String(d.tokens) + (d.missed ? ' (' + d.missed + ')' : '') + (d.excused ? ' ✋' : '') })));
+    });
+    var sum = {}; APPS.forEach(function (a) { sum[a.id] = 0; D.wk.days.forEach(function (d) { sum[a.id] += d.apps[a.id] || 0; }); });
+    tb.appendChild(h('tr.total', null, h('td', { text: 'Week' }), APPS.map(function (a) { return h('td', { text: String(sum[a.id]) }); }), h('td', null, h('b', { text: String(D.wk.minutes) })), h('td', { text: String(D.wk.tokens) })));
+    tbl.appendChild(tb);
+    card.appendChild(h('div.tblwrap', null, tbl));
+    // last 4 weeks
+    card.appendChild(h('div.weeks4', null, h('h3', { text: 'Last 4 weeks' }), h('div.wk4', null, D.weeks.map(function (w, i) {
+      return h('div', { 'data-week': w.from }, h('small', { text: i === 0 ? 'This week' : i === 1 ? 'Last week' : 'Week of ' + dayLabel(w.from).replace(/^\w+ /, '') }), h('b', { text: w.minutes + ' min' }), h('span', { text: '🪙 ' + w.tokens }));
+    }))));
+    // per laptop (collapsed)
+    var meta = devMeta(), kids = allKids(), names = {};
+    kids.forEach(function (d) { names[d.id] = labelOf(d); });
+    var ids = Object.keys(D.dev).filter(function (k) { return k !== 'other'; });
+    card.appendChild(h('details.perlaptop', { id: 'perlaptop' }, h('summary', { text: 'Per laptop (this week)' }), ids.length || D.dev.other ? h('ul.devtime', null, ids.map(function (id) {
+      var x = D.dev[id], t = (D.devToday[id] || {}).minutes || 0;
+      return h('li', null, h('b', { text: names[id] || (meta.names && meta.names[id]) || 'A laptop' }), h('span', { text: ' · today ' + t + ' min · this week ' + x.minutes + ' min' }));
+    }), D.dev.other ? h('li', null, h('b', { text: 'Older app versions' }), h('span', { text: ' · this week ' + D.dev.other.minutes + ' min (not yet split by laptop)' })) : null) : h('p.muted', { text: 'No time yet this week.' })));
+    // settings
+    var dr = ui.timeDraft || (ui.timeDraft = { perMinutes: ts.perMinutes, dailyMax: ts.dailyMax, ticketPrice: ts.ticketPrice, missedRule: ts.missedRule, goalMin: ts.goalMin, take: ts.take, dailyGoalMinutes: ts.dailyGoalMinutes, triforceTokens: ts.triforceTokens });
+    function num(label, key, min, maxv) { return h('label.lbl.inline', null, label, h('input.inp.num', { type: 'number', min: min, max: maxv, value: dr[key], id: 'set-' + key, 'aria-label': label, on: { input: function (e) { dr[key] = Number(e.target.value); } } })); }
+    card.appendChild(h('p.rule1', { id: 'rulenow', text: ruleSentence(ts) }));
+    card.appendChild(h('details.timeset', { id: 'timesettings', open: !!ui.timeSetOpen, on: { toggle: function (e) { ui.timeSetOpen = e.target.open; } } }, h('summary', { text: 'Token settings' }),
+      h('div.row.wrap', null, num('Daily goal (min) ', 'dailyGoalMinutes', 10, 600), num('Minutes per token ', 'perMinutes', 1, 120), num('Daily max ', 'dailyMax', 0, 50)),
+      h('div.row.wrap', null, num('Ticket price (default) ', 'ticketPrice', 1, 100), num('Full Triforce = tokens ', 'triforceTokens', 0, 50)),
+      h('div.policy', null,
+        h('label.check.big', null, h('input', { type: 'checkbox', id: 'missedrule', checked: !!dr.missedRule, on: { change: function (e) { dr.missedRule = e.target.checked; } } }), h('b', { text: 'Missed-day rule: a day under ' }), h('input.inp.num', { type: 'number', min: 1, max: 240, value: dr.goalMin, id: 'set-goalMin', 'aria-label': 'Missed-day minimum (minutes)', on: { input: function (e) { dr.goalMin = Number(e.target.value); } } }), h('b', { text: ' min takes ' }), h('input.inp.num', { type: 'number', min: 1, max: 20, value: dr.take, id: 'set-take', 'aria-label': 'Tokens taken', on: { input: function (e) { dr.take = Number(e.target.value); } } }), h('b', { text: ' 🪙' })),
+        h('p.small.muted', { text: 'On by default: it never takes him below 0, starts the day after tokens start, and shows in the ledger. Rule changes start tomorrow; minutes-per-token and daily-max changes apply from today. Earlier days keep their rule.' })),
+      h('div.row', null, h('button.btn.primary', { text: 'Save token settings', id: 'savetime', on: { click: saveTimeSettings } })), msgFor('timeset')));
+    // excuse a day (sick, travel): a request his laptops apply once; it cancels that day's missed-day penalty
+    var missedDays = D.ledger.filter(function (l) { return l.kind === 'missed'; }).map(function (l) { return l.day; });
+    var treq = ((readJSON('familyApps.tokenRequests.v1') || {}).requests || []).filter(function (r) { return r.kind === 'excuse'; });
+    var excusedDays = D.ledger.filter(function (l) { return l.kind === 'excuse'; }).map(function (l) { return l.day; });
+    var exDay = h('input.inp', { type: 'date', id: 'excuseday', value: ui.excuseDay || missedDays[0] || dayBefore(td.day), max: td.day, 'aria-label': 'Day to excuse', on: { input: function (e) { ui.excuseDay = e.target.value; } } });
+    var exWhy = h('input.inp', { type: 'text', id: 'excusewhy', maxLength: 80, placeholder: 'Why (e.g. sick, travel)', 'aria-label': 'Why', value: ui.excuseWhy || '', on: { input: function (e) { ui.excuseWhy = e.target.value; } } });
+    card.appendChild(h('div.excuse', { id: 'excuse' }, h('b', { text: 'Excuse a day ' }), exDay, exWhy, h('button.btn', { text: 'Excuse', id: 'excusebtn', on: { click: function () {
+      var day = exDay.value, why = exWhy.value.trim() || 'Excused by a grown-up';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > td.day) { say('excuse', 'Pick today or an earlier day.', true); return route(); }
+      var r = FS.request('excuse', { day: day, reason: why });
+      say('excuse', r === 'dup' ? 'That day is already excused.' : r ? 'Excused ' + dayLabel(day) + '. It is applied once on his laptops (no −' + ts.take + ' 🪙 for that day).' : 'Could not send it.', !r);
+      ui.excuseDay = ''; ui.excuseWhy = ''; route();
+    } } }), treq.length ? h('small.muted', { text: ' Sent: ' + treq.slice(-3).map(function (r) { return dayLabel(r.day) + (excusedDays.indexOf(r.day) >= 0 ? ' ✔' : ' · waiting'); }).join(', ') }) : null));
+    card.appendChild(msgFor('excuse'));
+    // ledger + CSV
+    var lg = h('table.ledger.toklog', null, h('thead', null, h('tr', null, ['Day', 'What', '🪙'].map(function (x) { return h('th', { text: x }); }))));
+    var lb = h('tbody');
+    D.ledger.forEach(function (l) {
+      if (l.kind === 'time' && !l.n && !l.minutes) return;
+      lb.appendChild(h('tr.' + l.kind, { 'data-line': l.id }, h('td', { text: dayLabel(l.day) }), h('td', { text: (l.kind === 'time' ? '⏱ ' : l.kind === 'triforce' ? '▲ ' : l.kind === 'spend' ? '🎟️ ' : l.kind === 'missed' ? '⚠ Missed day: ' : l.kind === 'excuse' ? '✋ ' : l.kind === 'adjust' ? 'Grown-up: ' : '') + l.why }), h('td.amt' + (l.n < 0 ? '.neg' : ''), { text: (l.n > 0 ? '+' : '') + l.n })));
+    });
+    lg.appendChild(lb);
+    card.appendChild(h('details.toklogbox', { open: !!ui.tokLogOpen, on: { toggle: function (e) { ui.tokLogOpen = e.target.open; } } }, h('summary', { text: 'Token ledger' }), lg));
+    card.appendChild(h('div.row', null, h('button.btn', { text: '⬇ Download CSV (10 weeks)', id: 'csvbtn', on: { click: downloadCsv } })));
+    card.appendChild(msgFor('time'));
+    return card;
+  }
+  function dayBefore(d) { var p = d.split('-'); var x = new Date(+p[0], +p[1] - 1, +p[2] - 1, 12); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
+  /** The rule in one sentence (Hub). */
+  function ruleSentence(ts) {
+    return 'Rule now: every ' + ts.perMinutes + ' minutes of learning = 1 🪙, up to ' + ts.dailyMax + ' a day (daily goal ' + ts.dailyGoalMinutes + ' min); ' +
+      (ts.missedRule ? 'a day under ' + ts.goalMin + ' min takes ' + ts.take + ' 🪙 (never below 0); ' : 'no missed-day rule; ') +
+      'tickets cost ' + ts.ticketPrice + ' 🪙; a full Triforce = ' + ts.triforceTokens + ' 🪙.';
+  }
+  function saveTimeSettings() {
+    var dr = ui.timeDraft || {};
+    var old = readJSON(K.rewards) || {};
+    var next = {};
+    for (var k in old) next[k] = old[k];
+    if (!next.version) { next.version = 1; next.enabled = true; next.weeklyCap = 5; next.rewards = FW.DEFAULT_REWARDS; }
+    var seed = null;
+    if (!old.tokens) currentRewards().list.forEach(function (r) { if (r.cost > 1) (seed = seed || {})[r.id] = r.price; }); // first save: keep old multi-Triforce rewards at N x 6
+    next.tokens = FW.makeTokenSettings(old.tokens, { perMinutes: dr.perMinutes, dailyMax: dr.dailyMax, ticketPrice: dr.ticketPrice, missedRule: !!dr.missedRule, goalMin: dr.goalMin, take: dr.take, dailyGoalMinutes: dr.dailyGoalMinutes, triforceTokens: dr.triforceTokens, prices: seed || (old.tokens && old.tokens.prices) || undefined });
+    next.updatedAt = new Date().toISOString();
+    FS.setSetting(K.rewards, next);
+    ui.timeDraft = null;
+    say('timeset', 'Saved. His laptops use it from their next sync.');
+    route();
+  }
   function dashboard() {
     var sec = h('section.dash', { id: 'dashboard' });
     var m = FS.mirror(), has = !!m.items[K.wallet] || !!m.items[K.walletTime];
-    sec.appendChild(h('div.sechead', null, h('h2', { text: 'This week' }), h('small', { text: m.at ? 'Updated ' + ago(m.at) : '' })));
     alerts().forEach(function (a) { sec.appendChild(a); });
+    if (has || kidDevices().length) sec.appendChild(timeCard());
+    sec.appendChild(h('div.sechead', null, h('h2', { text: 'This week per app' }), h('small', { text: m.at ? 'Updated ' + ago(m.at) : '' })));
     if (!has && !kidDevices().length) { sec.appendChild(h('div.card.empty', { text: 'His week shows up here after his laptop is connected (step 6).' })); return sec; }
     var rep = withMirror(function () { return FW.weeklyReport(0); }) || { apps: {} };
     var table = h('div.week');
@@ -404,15 +538,16 @@
   function walletCard() {
     var bal = withMirror(function () { return FW.balance(); }) || {}, ev = withMirror(function () { return FW.events({ limit: 50 }); }) || [];
     var reqs = ((readJSON(K.walletAdjust) || {}).requests || []).slice().reverse(), d = done();
-    var target = h('select.inp', { 'aria-label': 'What to adjust' }, APPS.map(function (a) { return h('option', { value: a.id, text: a.name + ' shards' }); }).concat([h('option', { value: 'rupees', text: 'Rupees' })]));
+    var target = h('select.inp', { 'aria-label': 'What to adjust' }, APPS.map(function (a) { return h('option', { value: a.id, text: a.name + ' shards' }); }).concat([h('option', { value: 'tokens', text: 'Tokens 🪙' }), h('option', { value: 'rupees', text: 'Rupees' })]));
     var amount = h('input.inp.num', { type: 'number', value: 1, min: -50, max: 200, 'aria-label': 'Amount (use minus to take away)' });
     var reason = h('input.inp', { type: 'text', maxLength: 80, placeholder: 'Why (he sees this)', 'aria-label': 'Reason' });
     var card = h('div.card', { id: 'wallet' }, h('h3', { text: 'Wallet' }),
-      h('div.balances', null, APPS.map(function (a) { return h('span.bal', { style: '--app:' + a.color }, appIcon(a, 20), String(bal[a.id] || 0)); }), h('span.bal', null, h('img', { src: img('rupee_green'), alt: '', width: 20, height: 20 }), String(bal.rupees || 0) + ' rupees'), h('span.bal', { text: (bal.triforces || 0) + ' Triforce' + (bal.triforces === 1 ? '' : 's') + ' ready to claim' })),
+      h('div.balances', null, APPS.map(function (a) { return h('span.bal', { style: '--app:' + a.color }, appIcon(a, 20), String(bal[a.id] || 0)); }), h('span.bal', null, h('img', { src: img('rupee_green'), alt: '', width: 20, height: 20 }), String(bal.rupees || 0) + ' rupees'), h('span.bal', { text: '🪙 ' + (bal.tokens || 0) + ' tokens' }), h('span.bal', { text: (bal.triforces || 0) + ' full Triforce' + (bal.triforces === 1 ? '' : 's') + ' (each one +' + (withMirror(function () { return FW.tokenSettings().triforceTokens; }) || 0) + ' 🪙, already counted)' })),
       h('div.row.wrap.adjust', null, h('b', { text: '± Adjust' }), target, amount, reason, h('button.btn', { text: 'Send', on: { click: function () {
         var n = Math.round(Number(amount.value) || 0);
         if (!n) { say('wallet', 'Choose an amount (use a minus sign to take away).', true); return route(); }
-        FS.request('adjust', { app: target.value, amount: n, reason: reason.value.trim() || 'From a grown-up' });
+        if (target.value === 'tokens') FS.request('tokens', { amount: n, reason: reason.value.trim() || 'From a grown-up' });
+        else FS.request('adjust', { app: target.value, amount: n, reason: reason.value.trim() || 'From a grown-up' });
         say('wallet', 'Sent. It is applied once on his laptop.'); route();
       } } })), msgFor('wallet'),
       reqs.length ? h('p.small', null, 'Requests: ', reqs.slice(0, 5).map(function (r) { return h('span.pill' + (d[r.id] ? '' : '.wait'), { text: (r.amount > 0 ? '+' : '') + r.amount + ' ' + (r.app === 'rupees' ? 'rupees' : r.app) + (d[r.id] ? ' ✔' : ' · waiting') }); })) : null);
@@ -485,7 +620,7 @@
     return h('footer.foot', null, h('span', { text: s.text + (s.lastSyncAt ? ' · ' + ago(s.lastSyncAt) : '') + (s.lastError ? ' · ' + s.lastError : '') }),
       h('button.btn.link', { text: 'Sync now', on: { click: function () { FS.syncNow().then(route); } } }),
       h('button.btn.link.danger', { text: 'Disconnect this laptop', on: { click: function () { if (confirm('Disconnect this laptop from the family? Your family data stays in your Sheet; you can reconnect with the family link.')) { FS.disconnect(); route(); } } } }),
-      h('span.ver', { text: 'Family Sync ' + FS.VERSION }));
+      h('span.ver', { text: 'Hub ' + HUB_VERSION + ' · Family Sync ' + FS.VERSION + ' · Wallet ' + (FW.MODULE_VERSION || '') }));
   }
 
   // ---------- his laptop ----------
