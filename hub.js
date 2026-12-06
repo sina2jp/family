@@ -1,4 +1,5 @@
-/*! hub.js - the Family Hub: the grown-up's one place (setup checklist + dashboard), and the join page for his laptop. */
+/*! hub.js - the Family Hub: the grown-up's one place (setup checklist + dashboard), and the join page for his laptop.
+ *  1.4: tokens only (🪙) + the Today plan editor (familyApps.today.v1) and today's status. */
 (function () {
   'use strict';
   var FS = window.FamilySync, FW = window.FamilyWallet, Codes = window.FamilyCodes, QR = window.QR;
@@ -7,26 +8,26 @@
   var HUB_KEY = 'familyApps.hub.v1'; // grown-up laptop only: which optional steps were skipped
   var SITE = PREVIEW ? 'https://sina2jp.github.io/' : new URL('../', location.href).href;
   var HUB_URL = PREVIEW ? 'https://sina2jp.github.io/family/' : new URL('./', location.href).href.split('#')[0];
-  var HUB_VERSION = '1.3.0';
+  var HUB_VERSION = '1.4.0';
   // 1.3: the apps come from the wallet's registry (FW.APPS / FW.APP_INFO). The Hub adds its own look per app (icon, the
   // deeper Hub color, the short table label, the path from the site root), in the contract's order; an app the registry
   // adds later shows up too, with its registry name and color.
+  // 1.4: `plan` is the short name in the Today plan and today's status ("Math 20/20 · Grammar & Spelling 8/15").
   var LOOK = {
-    math: { name: 'Math Arena', shard: 'Wisdom', path: 'math-arena/', icon: 'medallion_light', color: '#b8860b', short: 'Math' },
-    language: { name: 'Language Quest', shard: 'Courage', path: 'language-quest/', icon: 'medallion_forest', color: '#2f7d3b', short: 'Lang.' },
-    code: { name: 'Code Quest', shard: 'Power', path: 'code-quest/', icon: 'medallion_fire', color: '#b8442e', short: 'Code' },
-    music: { name: 'Music Quest', shard: 'Song', path: 'music-quest/', icon: 'medallion_water', color: '#2e64a8', short: 'Music' },
-    grammar: { name: 'Grammar & Spelling Quest', shard: 'Scroll', path: 'grammar-quest/', icon: 'lesson_scroll', color: '#6e45ad', short: 'Gram.' },
-    security: { name: 'Security Quest', shard: 'Shield', path: 'security-quest/', icon: 'shield.svg', color: '#1d7f75', short: 'Sec.' },
+    math: { name: 'Math Arena', plan: 'Math', path: 'math-arena/', icon: 'medallion_light', color: '#b8860b', short: 'Math' },
+    language: { name: 'Language Quest', plan: 'Language', path: 'language-quest/', icon: 'medallion_forest', color: '#2f7d3b', short: 'Lang.' },
+    code: { name: 'Code Quest', plan: 'Code', path: 'code-quest/', icon: 'medallion_fire', color: '#b8442e', short: 'Code' },
+    music: { name: 'Music Quest', plan: 'Music', path: 'music-quest/', icon: 'medallion_water', color: '#2e64a8', short: 'Music' },
+    grammar: { name: 'Grammar & Spelling Quest', plan: 'Grammar & Spelling', path: 'grammar-quest/', icon: 'lesson_scroll', color: '#6e45ad', short: 'Gram.' },
+    security: { name: 'Security Quest', plan: 'Security', path: 'security-quest/', icon: 'shield.svg', color: '#1d7f75', short: 'Sec.' },
   };
   var ORDER = Object.keys(LOOK);
-  var LEGACY = (FW.LEGACY_APPS || ['math', 'language', 'code', 'music']).slice(); // the apps every older wallet knows
   var APPS = (Array.isArray(FW.APPS) && FW.APPS.length ? FW.APPS.slice() : ORDER.slice())
     .map(function (id, i) { return { id: id, i: i, k: ORDER.indexOf(id) < 0 ? ORDER.length + i : ORDER.indexOf(id) }; })
     .sort(function (a, b) { return a.k - b.k; })
     .map(function (x) {
       var id = x.id, info = (FW.APP_INFO && FW.APP_INFO[id]) || {}, l = LOOK[id] || {}, name = l.name || info.name || id;
-      return { id: id, name: name, shard: info.shard || l.shard || 'Shard', path: l.path || String(info.path || id + '/').replace(/^(\.\.\/)+/, ''), icon: l.icon || 'lesson_scroll', color: l.color || info.color || '#5a6b62', short: l.short || (name.split(' ')[0].length > 6 ? name.slice(0, 4) + '.' : name.split(' ')[0]) };
+      return { id: id, name: name, plan: l.plan || name.replace(/ (Quest|Arena)$/, ''), path: l.path || String(info.path || id + '/').replace(/^(\.\.\/)+/, ''), icon: l.icon || 'lesson_scroll', color: l.color || info.color || '#5a6b62', short: l.short || (name.split(' ')[0].length > 6 ? name.slice(0, 4) + '.' : name.split(' ')[0]) };
     });
   var NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   function allApps(word) { return 'all ' + (word ? NUM[APPS.length] || APPS.length : APPS.length) + ' apps'; }
@@ -84,6 +85,7 @@
   }
   function boot() {
     var kind = readHash();
+    registerToday(); // 1.4: familyApps.today.v1 (sync 1.3.3 does not know it yet), before the first pull and the first write
     FS.start({ app: 'hub' });
     FS.onUpdate(function () { if (!stash.join) schedule(); });
     FS.onStatus(function () { if (!stash.join) schedule(); });
@@ -226,31 +228,29 @@
   function next(id) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].id === id) { for (var j = i + 1; j < STEPS.length; j++) if (!stepState(STEPS[j].id).done) return STEPS[j].id; } return ''; }
   function currentRewards() {
     var r = readJSON(K.rewards), ws = (r && r.wallet) || {};
-    var conf = !!(r && r.tokens && typeof r.tokens === 'object'), tk = (r && r.tokens) || {}, tp = tk.ticketPrice || 6, tri = tk.triforceTokens != null ? tk.triforceTokens : 6;
-    // a reward's own price, else the ticket price; before token settings exist, an old cost of N Triforces = N x 6
-    var list = (r && Array.isArray(r.rewards) && r.rewards.length ? r.rewards : FW.DEFAULT_REWARDS).map(function (x) { var c = (ws.costs && ws.costs[x.id]) || 1; return { id: x.id, emoji: x.emoji, text: x.text, cost: c, price: (tk.prices && tk.prices[x.id]) || (!conf && ws.costs && ws.costs[x.id] ? Math.max(1, c * (tri || tp)) : tp) }; });
-    return { list: list, weeklyCap: r && r.weeklyCap != null ? r.weeklyCap : 5, appsInSet: currentSet(ws), per: (ws.perApp && ws.perApp.math) || 3, noRepeats: ws.noRepeats !== false, onceDailyCap: ws.onceDailyCap != null ? ws.onceDailyCap : 6 };
+    var conf = !!(r && r.tokens && typeof r.tokens === 'object'), tk = (r && r.tokens) || {}, tp = tk.ticketPrice || 6;
+    // a reward's own price, else the ticket price; before token settings exist (a wallet from 1.2), an old cost of N
+    // counts as N x 6 tokens
+    var list = (r && Array.isArray(r.rewards) && r.rewards.length ? r.rewards : FW.DEFAULT_REWARDS).map(function (x) { var c = (ws.costs && ws.costs[x.id]) || 1; return { id: x.id, emoji: x.emoji, text: x.text, cost: c, price: (tk.prices && tk.prices[x.id]) || (!conf && ws.costs && ws.costs[x.id] ? Math.max(1, c * 6) : tp) }; });
+    return { list: list, weeklyCap: r && r.weeklyCap != null ? r.weeklyCap : 5 };
   }
-  // 1.3: the Triforce set as stored: appsInSet holds the legacy members only (older wallets know only those) and
-  // appsInSetExtra the new ones; the set is their union. The default stays the original 4 apps.
-  function currentSet(ws) {
-    var has = Array.isArray(ws.appsInSet) || Array.isArray(ws.appsInSetExtra);
-    var s = has ? [].concat(ws.appsInSet || [], ws.appsInSetExtra || []) : FW.DEFAULT_SETTINGS.appsInSet.slice();
-    return APPS.map(function (a) { return a.id; }).filter(function (id) { return s.indexOf(id) >= 0; });
-  }
-  function splitSet(list) {
-    if (FW.splitSet) return FW.splitSet(list);
-    var ids = APPS.map(function (a) { return a.id; }).filter(function (id) { return list.indexOf(id) >= 0; });
-    return { appsInSet: ids.filter(function (id) { return LEGACY.indexOf(id) >= 0; }), appsInSetExtra: ids.filter(function (id) { return LEGACY.indexOf(id) < 0; }) };
-  }
-  function splitPerApp(map) {
-    if (FW.splitPerApp) return FW.splitPerApp(map);
-    var out = { perApp: {}, perAppExtra: {} };
-    for (var id in map) (LEGACY.indexOf(id) >= 0 ? out.perApp : out.perAppExtra)[id] = map[id];
-    return out;
+  // 1.4: no missed-day penalty from FW.NO_MISSED_FROM (2026-12-06) on. Token settings the Hub saves end every missed-day
+  // period there, so a tab still on an older wallet stops it from that day too; earlier days keep their rule (and their
+  // deductions in the ledger). No `missed` field meant the default rule from the start: kept, up to that day.
+  var NO_MISSED_FROM = /^\d{4}-\d{2}-\d{2}$/.test(String(FW.NO_MISSED_FROM || '')) ? FW.NO_MISSED_FROM : '2026-12-06';
+  function endMissed(t) {
+    if (!t || typeof t !== 'object') return t;
+    var list = Array.isArray(t.missed) ? t.missed : [{ from: '2000-01-01', to: null, goalMin: 20, take: 2 }];
+    t.missed = list.filter(function (m) { return m && typeof m.from === 'string' && m.from < NO_MISSED_FROM; }).map(function (m) {
+      var o = {}; for (var k in m) o[k] = m[k];
+      if (o.to == null || o.to > NO_MISSED_FROM) o.to = NO_MISSED_FROM;
+      return o;
+    });
+    return t;
   }
   function rewardsBody() {
     var cur = ui.rewardsDraft || (ui.rewardsDraft = currentRewards());
+    var ts = withMirror(function () { return FW.tokenSettings(); }) || {};
     var rows = h('div.rewardrows');
     cur.list.forEach(function (r, i) {
       var pet = /our pet/i.test(r.text);
@@ -262,64 +262,24 @@
         pet ? h('p.hint', { text: 'Rename this one with your pet\'s name, e.g. "Play time with Biscuit". Names stay private: they live only in your Sheet and his laptop.' }) : null));
     });
     var cap = h('input.inp.num', { type: 'number', min: 0, max: 14, value: cur.weeklyCap, 'aria-label': 'Weekly cap', on: { input: function (e) { cur.weeklyCap = Number(e.target.value); } } });
-    var per = h('input.inp.num', { type: 'number', min: 1, max: 6, value: cur.per, 'aria-label': 'Shards per app', on: { input: function (e) { cur.per = Number(e.target.value); } } });
-    function setBox(a, locked) {
-      return h('label.check' + (locked ? '.locked' : ''), null, h('input', { type: 'checkbox', checked: cur.appsInSet.indexOf(a.id) >= 0, disabled: !!locked, on: { change: function (e) { var s = cur.appsInSet.filter(function (x) { return x !== a.id; }); if (e.target.checked) s.push(a.id); cur.appsInSet = APPS.map(function (x) { return x.id; }).filter(function (x) { return s.indexOf(x) >= 0; }); } } }), appIcon(a, 22), a.name);
-    }
-    // 1.3: the new apps on their own row: a live app still on wallet 1.3.0 counts a full set from the original apps only
-    var newer = APPS.filter(function (a) { return LEGACY.indexOf(a.id) < 0; }), gate = newer.length ? newAppsGate() : { ready: true };
-    var apps = [h('div.apps', null, APPS.filter(function (a) { return LEGACY.indexOf(a.id) >= 0; }).map(function (a) { return setBox(a); })),
-      newer.length ? h('div.apps.newapps', null, newer.map(function (a) { return setBox(a, !gate.ready); }),
-        gate.ready ? h('small.sethint', { text: 'Add these to the Triforce after the other ' + LEGACY.length + ' apps have this update on his laptops (they ship together).' }) : h('small.sethint.lock', { id: 'setlock', text: lockText(gate) })) : null];
-    return [h('p', { text: 'Tickets cost tokens (🪙): 1 hour of learning = 6 🪙 = 1 reward. He earns 1 token for every 10 minutes of learning (see Time & tokens), and +6 for every full Triforce of shards. You approve tickets here or with the PIN on his laptop.' }),
+    var pm = ts.perMinutes || 10, dm = ts.dailyMax != null ? ts.dailyMax : 6;
+    return [h('p', { text: 'Tickets cost tokens (🪙). He earns 1 🪙 for every ' + pm + ' minutes of learning in any of the ' + APPS.length + ' apps, up to ' + dm + ' a day (see Time & tokens). You approve tickets here or with the PIN on his laptop.' }),
       rows,
-      cur.list.length < 8 ? h('button.btn.link', { text: '+ Add a reward', on: { click: function () { cur.list.push({ id: 'r' + Date.now().toString(36), emoji: '🎁', text: 'New reward', cost: 1, price: 6 }); route(); } } }) : null,
-      h('div.row.wrap', null, h('label.lbl.inline', null, 'Tickets per week (all apps): ', cap), h('label.lbl.inline', null, 'Shards from each app per Triforce: ', per)),
-      h('p.lbl', { text: 'Apps that count toward a Triforce' }), apps,
-      h('div.policy', null,
-        h('label.check.big', null, h('input', { type: 'checkbox', id: 'norepeats', checked: cur.noRepeats, on: { change: function (e) { cur.noRepeats = e.target.checked; } } }), h('b', { text: 'Rewards only for new learning (no repeats)' })),
-        h('label.lbl.inline', null, 'Max lesson shards per app per day: ', h('input.inp.num', { type: 'number', min: 0, max: 50, value: cur.onceDailyCap, 'aria-label': 'Max lesson shards per app per day', id: 'oncecap', on: { input: function (e) { cur.onceDailyCap = Number(e.target.value); } } })),
-        h('p.small.muted', { text: policyText(cur.noRepeats, cur.onceDailyCap) })),
+      cur.list.length < 8 ? h('button.btn.link', { text: '+ Add a reward', on: { click: function () { cur.list.push({ id: 'r' + Date.now().toString(36), emoji: '🎁', text: 'New reward', cost: 1, price: ts.ticketPrice || 6 }); route(); } } }) : null,
+      h('div.row.wrap', null, h('label.lbl.inline', null, 'Tickets per week (all apps): ', cap)),
       h('div.row', null, h('button.btn.primary', { text: 'Save rewards', on: { click: saveRewards } })), msgFor('rewards')];
-  }
-  // 1.3 (sync 1.3.2): the new apps can join the Triforce only when every app on his laptops runs wallet 1.4+ (an older
-  // app counts a full set from the original apps only). An older sync without the check counts as locked. Apps already in
-  // the set stay in it (their boxes stay checked, only greyed out).
-  function newAppsGate() {
-    if (typeof FS.newAppsReady !== 'function') return { ready: false, missing: null };
-    try { var r = FS.newAppsReady({ days: 14 }) || {}; return { ready: !!r.ready, missing: Array.isArray(r.missing) ? r.missing : [] }; } catch (e) { return { ready: false, missing: null }; }
-  }
-  function lockText(gate) {
-    var meta = devMeta(), kids = allKids(), seen = {}, list = [];
-    (gate.missing || []).forEach(function (m) {
-      var d = kids.filter(function (x) { return x.id === m.device; })[0], a = appById(m.app) || LOOK[m.app];
-      var where = (m.device && meta.names[m.device]) || m.name || (d ? labelOf(d) : 'one of his laptops');
-      var t = (a ? a.name : m.app || 'An app') + ' on ' + where + ' (old version)';
-      if (!seen[t]) { seen[t] = 1; list.push(t); }
-    });
-    var shown = list.slice(0, 4).join(', ') + (list.length > 4 ? ' and ' + (list.length - 4) + ' more' : '');
-    return 'Locked until every app on his laptops has the update' + (shown ? ': ' + shown : '') + '. This keeps the Triforce the same in every app.';
-  }
-  function policyText(on, cap) {
-    var c = Math.max(0, Math.round(Number(cap) || 0));
-    return on
-      ? 'Applied policy: a lesson he passes pays once, on any of his laptops; at most ' + c + ' lesson shards per app per day (more are saved and paid on later days); a correct answer pays once per question every 30 days; review time counts as minutes but earns no shards. Apps not yet updated keep the old rules until they are.'
-      : 'Applied policy: repeats pay again; still at most ' + c + ' lesson shards per app per day (more are saved for later days).';
   }
   function saveRewards() {
     var cur = ui.rewardsDraft;
     var list = cur.list.map(function (r) { return { id: String(r.id).slice(0, 40), emoji: (r.emoji || '🎁').slice(0, 8), text: String(r.text || '').trim().slice(0, 80) }; }).filter(function (r) { return r.text; });
     if (!list.length) { say('rewards', 'Keep at least one reward.', true); return route(); }
-    if (!cur.appsInSet.length) { say('rewards', 'Pick at least one app.', true); return route(); }
-    var per = Math.max(1, Math.min(6, Math.round(cur.per) || 3)), perApp = {}, costs = {};
-    APPS.forEach(function (a) { perApp[a.id] = per; });
     var old = readJSON(K.rewards) || {}, prices = {}, defPrice = (old.tokens && old.tokens.ticketPrice) || 6;
-    // own prices only where they differ from the ticket price (the rest follow it); costs (in Triforces) for older app copies
-    cur.list.forEach(function (r) { var pr = Math.max(1, Math.min(100, Math.round(Number(r.price) || defPrice))); if (pr !== defPrice) prices[String(r.id).slice(0, 40)] = pr; costs[String(r.id).slice(0, 40)] = Math.max(1, Math.min(5, Math.ceil(pr / 6))); });
-    var tokensObj = FW.makeTokenSettings(old.tokens, { prices: prices });
-    // 1.3 (contract 1.4): legacy members in appsInSet/perApp, the new apps in appsInSetExtra/perAppExtra, so older tabs see no change
-    var set = splitSet(cur.appsInSet.slice()), pa = splitPerApp(perApp);
-    FS.setSetting(K.rewards, { version: 1, enabled: old.enabled !== false, tokensPerTicket: old.tokensPerTicket || 3, weeklyCap: Math.max(0, Math.min(14, Math.round(cur.weeklyCap))), rewards: list, tokens: tokensObj, updatedAt: new Date().toISOString(), wallet: { mode: 'balanced', appsInSet: set.appsInSet, appsInSetExtra: set.appsInSetExtra, perApp: pa.perApp, perAppExtra: pa.perAppExtra, costs: costs, noRepeats: cur.noRepeats !== false, onceDailyCap: Math.max(0, Math.min(50, Math.round(Number(cur.onceDailyCap)))) } });
+    // own prices only where they differ from the ticket price (the rest follow it)
+    cur.list.forEach(function (r) { var pr = Math.max(1, Math.min(100, Math.round(Number(r.price) || defPrice))); if (pr !== defPrice) prices[String(r.id).slice(0, 40)] = pr; });
+    var tokensObj = endMissed(FW.makeTokenSettings(old.tokens, { prices: prices }));
+    // 1.4: tokens only: the rewards, their prices and the weekly cap. No `wallet` part any more (a tab on an older
+    // wallet keeps its own settings when it is missing).
+    FS.setSetting(K.rewards, { version: 1, enabled: old.enabled !== false, tokensPerTicket: old.tokensPerTicket || 3, weeklyCap: isFinite(Number(cur.weeklyCap)) ? Math.max(0, Math.min(14, Math.round(Number(cur.weeklyCap)))) : 5, rewards: list, tokens: tokensObj, updatedAt: new Date().toISOString() });
     ui.rewardsDraft = null;
     say('rewards', /our pet/i.test(JSON.stringify(list)) ? 'Saved. Tip: rename "Play time with our pet".' : 'Saved for ' + allApps() + '.');
     ui.open = /our pet/i.test(JSON.stringify(list)) ? 'rewards' : next('rewards');
@@ -404,7 +364,7 @@
     if (app === 'language') { if (w.wordsLearned != null) bits.push(w.wordsLearned + (w.wordsLearned === 1 ? ' new word' : ' new words')); if (t.wordsLearned != null) bits.push(t.wordsLearned + ' total'); }
     if (app === 'code') { if (w.gamesBuilt != null) bits.push(w.gamesBuilt + (w.gamesBuilt === 1 ? ' game built' : ' games built')); if (t.gamesBuilt != null) bits.push(t.gamesBuilt + ' total'); }
     if (app === 'music') { if (w.practiceMin != null) bits.push(w.practiceMin + ' min practice'); if (w.piecesPracticed != null) bits.push(w.piecesPracticed + (w.piecesPracticed === 1 ? ' piece' : ' pieces')); }
-    if (LEGACY.indexOf(app) < 0) { // 1.3: the generic summary (grammar, security): { week: { lessons, mastered, accuracy }, total: { mastered, learning, lessons, of } }
+    if (['math', 'language', 'code', 'music'].indexOf(app) < 0) { // 1.3: the generic summary (grammar, security): { week: { lessons, mastered, accuracy }, total: { mastered, learning, lessons, of } }
       if (isNum(t.mastered)) bits.push('Mastered ' + t.mastered + (isNum(t.of) ? ' of ' + t.of : ''));
       if (isNum(t.learning)) bits.push('learning ' + t.learning);
       if (isNum(w.lessons)) bits.push(w.lessons + (w.lessons === 1 ? ' lesson' : ' lessons') + ' this week');
@@ -447,8 +407,22 @@
     ui.csv = text;
     route();
   }
+  // the daily goal: wallet 1.5's timeToday().goal already follows today's plan total; with wallet 1.4.1 the Hub works it out
+  function goalToday(td, plan) {
+    if (typeof FW.todayPlan === 'function') return td.goal;
+    return plan && plan.minutes > 0 ? plan.minutes : td.goal;
+  }
+  var LEDGER_ICON = { time: '⏱ ', triforce: '★ ', spend: '🎟️ ', missed: '⚠ Old missed-day rule: ', excuse: '✋ ', adjust: 'Grown-up: ', convert: '✨ ' };
+  // 1.4: tokens only on screen. Old bonus lines (full sets before 1.4) read as an earlier bonus.
+  function plainWords(t) { return String(t || '').replace(/\btriforces?\b/gi, 'set').replace(/\bshards?\b/gi, 'treasures').replace(/\brupees?\b/gi, 'treasures'); }
+  function ledgerText(l, conv) {
+    var why = plainWords(l.why);
+    if (l.kind === 'triforce') return LEDGER_ICON.triforce + 'Earlier bonus: ' + why.replace(/^Full set/, 'full set');
+    // wallet 1.5: until his laptop writes the conversion, every tab and the Hub show it computed live
+    return (LEDGER_ICON[l.kind] || '') + why + (l.kind === 'convert' && (l.virtual || (conv && conv.virtual)) ? ' (saved on his laptop the next time he opens an app)' : '');
+  }
   function timeCard() {
-    var D = timeData(), td = D.td, ts = D.ts;
+    var D = timeData(), td = D.td, ts = D.ts, plan = todayPlanNow(), goal = goalToday(td, plan);
     var card = h('section.card.timecard', { id: 'time' });
     card.appendChild(h('div.sechead', null, h('h2', { text: 'Time & tokens' }), h('span.big', { text: '🪙 ' + D.tok.balance + ' saved' })));
     var max = Math.max(td.perMinutes * 3, 1), todayCols = timeCols([td]);
@@ -458,10 +432,10 @@
       return h('div.tbar', { 'data-app': a.id }, appIcon(a, 26), h('b', { text: a.name }), h('span.track', null, h('span.fill', { style: 'width:' + Math.min(100, Math.round(m / max * 100)) + '%;background:' + a.color })), h('span.tmin', { text: m + ' min' }));
     })));
     card.appendChild(h('div.tsum', null,
-      h('div', null, h('b', { text: td.minutes + '/' + td.goal }), h('small', { text: 'min today (goal)' })),
+      h('div', null, h('b', { text: td.minutes + '/' + goal }), h('small', { text: 'min today (plan)' })),
       h('div', null, h('b', { text: '🪙 ' + td.tokens }), h('small', { text: 'tokens today (max ' + td.dailyMax + ')' })),
       h('div', null, h('b', { text: td.capped ? 'Max ✔' : td.nextIn + ' min' }), h('small', { text: td.capped ? 'daily max reached' : 'to the next token' }))));
-    card.appendChild(h('p.small.muted', { text: 'All ' + APPS.length + ' apps and all his laptops count. Credited automatically; nothing for him to collect.' + (td.atRisk ? ' Today is still under ' + td.missedGoal + ' min.' : '') }));
+    card.appendChild(h('p.small.muted', { text: 'All ' + APPS.length + ' apps and all his laptops count. Credited automatically; nothing for him to collect.' }));
     // this week: days x apps
     var cols = timeCols(D.wk.days);
     var tbl = h('table.weektbl', null, h('thead', null, h('tr', null, h('th', { text: 'This week' }), cols.map(function (a) { return h('th', { title: a.name }, h('span.long', { text: a.name.split(' ')[0] }), h('span.short', { text: a.short || a.name })); }), h('th', { text: 'Total' }), h('th', null, h('span.long', { text: '🪙 Tokens' }), h('span.short', { text: '🪙' })))));
@@ -469,6 +443,7 @@
     D.wk.days.forEach(function (d) {
       var future = d.day > td.day;
       var dl = dayLabel(d.day), dls = dl.replace(/ [A-Z][a-z]{2} /, ' ');
+      // an old missed-day deduction (before 2026-12-06) still shows in brackets: it stays in the ledger
       tb.appendChild(h('tr' + (d.day === td.day ? '.today' : '') + (future ? '.future' : ''), { 'data-day': d.day }, h('td', null, h('span.long', { text: dl }), h('span.short', { text: dls })), cols.map(function (a) { return h('td', { text: future ? '' : d.apps[a.id] ? String(d.apps[a.id]) : '·' }); }), h('td', null, h('b', { text: future ? '' : String(d.minutes) })), h('td', { text: future ? '' : String(d.tokens) + (d.missed ? ' (' + d.missed + ')' : '') + (d.excused ? ' ✋' : '') })));
     });
     var sum = {}; cols.forEach(function (a) { sum[a.id] = 0; D.wk.days.forEach(function (d) { sum[a.id] += d.apps[a.id] || 0; }); });
@@ -487,89 +462,237 @@
       var x = D.dev[id], t = (D.devToday[id] || {}).minutes || 0;
       return h('li', null, h('b', { text: names[id] || (meta.names && meta.names[id]) || 'A laptop' }), h('span', { text: ' · today ' + t + ' min · this week ' + x.minutes + ' min' }));
     }), D.dev.other ? h('li', null, h('b', { text: 'Older app versions' }), h('span', { text: ' · this week ' + D.dev.other.minutes + ' min (not yet split by laptop)' })) : null) : h('p.muted', { text: 'No time yet this week.' })));
-    // settings
-    var dr = ui.timeDraft || (ui.timeDraft = { perMinutes: ts.perMinutes, dailyMax: ts.dailyMax, ticketPrice: ts.ticketPrice, missedRule: ts.missedRule, goalMin: ts.goalMin, take: ts.take, dailyGoalMinutes: ts.dailyGoalMinutes, triforceTokens: ts.triforceTokens });
-    function num(label, key, min, maxv) { return h('label.lbl.inline', null, label, h('input.inp.num', { type: 'number', min: min, max: maxv, value: dr[key], id: 'set-' + key, 'aria-label': label, on: { input: function (e) { dr[key] = Number(e.target.value); } } })); }
-    card.appendChild(h('p.rule1', { id: 'rulenow', text: ruleSentence(ts) }));
+    // settings (1.4: minutes per token, daily max, ticket price; the daily goal is the Today plan)
+    var dr = ui.timeDraft || (ui.timeDraft = { perMinutes: ts.perMinutes, dailyMax: ts.dailyMax, ticketPrice: ts.ticketPrice });
+    function num(label, key, min, maxv) { return h('label.lbl.inline', null, label, h('input.inp.num', { type: 'number', min: min, max: maxv, value: dr[key], id: 'set-' + key, 'aria-label': label.trim(), on: { input: function (e) { dr[key] = Number(e.target.value); } } })); }
+    card.appendChild(h('p.rule1', { id: 'rulenow', text: ruleSentence(ts, plan) }));
     card.appendChild(h('details.timeset', { id: 'timesettings', open: !!ui.timeSetOpen, on: { toggle: function (e) { ui.timeSetOpen = e.target.open; } } }, h('summary', { text: 'Token settings' }),
-      h('div.row.wrap', null, num('Daily goal (min) ', 'dailyGoalMinutes', 10, 600), num('Minutes per token ', 'perMinutes', 1, 120), num('Daily max ', 'dailyMax', 0, 50)),
-      h('div.row.wrap', null, num('Ticket price (default) ', 'ticketPrice', 1, 100), num('Full Triforce = tokens ', 'triforceTokens', 0, 50)),
-      h('div.policy', null,
-        h('label.check.big', null, h('input', { type: 'checkbox', id: 'missedrule', checked: !!dr.missedRule, on: { change: function (e) { dr.missedRule = e.target.checked; } } }), h('b', { text: 'Missed-day rule: a day under ' }), h('input.inp.num', { type: 'number', min: 1, max: 240, value: dr.goalMin, id: 'set-goalMin', 'aria-label': 'Missed-day minimum (minutes)', on: { input: function (e) { dr.goalMin = Number(e.target.value); } } }), h('b', { text: ' min takes ' }), h('input.inp.num', { type: 'number', min: 1, max: 20, value: dr.take, id: 'set-take', 'aria-label': 'Tokens taken', on: { input: function (e) { dr.take = Number(e.target.value); } } }), h('b', { text: ' 🪙' })),
-        h('p.small.muted', { text: 'On by default: it never takes him below 0, starts the day after tokens start, and shows in the ledger. Rule changes start tomorrow; minutes-per-token and daily-max changes apply from today. Earlier days keep their rule.' })),
+      h('div.row.wrap', null, num('Minutes per token ', 'perMinutes', 1, 120), num('Daily max ', 'dailyMax', 0, 50), num('Ticket price (default) ', 'ticketPrice', 1, 100)),
+      h('p.small.muted', { text: 'Changes apply from today; earlier days keep their rule. The daily goal is the Today plan.' }),
       h('div.row', null, h('button.btn.primary', { text: 'Save token settings', id: 'savetime', on: { click: saveTimeSettings } })), msgFor('timeset')));
-    // excuse a day (sick, travel): a request his laptops apply once; it cancels that day's missed-day penalty
-    var missedDays = D.ledger.filter(function (l) { return l.kind === 'missed'; }).map(function (l) { return l.day; });
-    var treq = requestsOf([K.tokenReq || 'familyApps.tokenRequests.v1', K.tokenReq2 || 'familyApps.tokenRequests.v2']).filter(function (r) { return r.kind === 'excuse'; });
-    var excusedDays = D.ledger.filter(function (l) { return l.kind === 'excuse'; }).map(function (l) { return l.day; });
-    var exDay = h('input.inp', { type: 'date', id: 'excuseday', value: ui.excuseDay || missedDays[0] || dayBefore(td.day), max: td.day, 'aria-label': 'Day to excuse', on: { input: function (e) { ui.excuseDay = e.target.value; } } });
-    var exWhy = h('input.inp', { type: 'text', id: 'excusewhy', maxLength: 80, placeholder: 'Why (e.g. sick, travel)', 'aria-label': 'Why', value: ui.excuseWhy || '', on: { input: function (e) { ui.excuseWhy = e.target.value; } } });
-    card.appendChild(h('div.excuse', { id: 'excuse' }, h('b', { text: 'Excuse a day ' }), exDay, exWhy, h('button.btn', { text: 'Excuse', id: 'excusebtn', on: { click: function () {
-      var day = exDay.value, why = exWhy.value.trim() || 'Excused by a grown-up';
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > td.day) { say('excuse', 'Pick today or an earlier day.', true); return route(); }
-      var r = FS.request('excuse', { day: day, reason: why });
-      say('excuse', r === 'dup' ? 'That day is already excused.' : r ? 'Excused ' + dayLabel(day) + '. It is applied once on his laptops (no −' + ts.take + ' 🪙 for that day).' : 'Could not send it.', !r);
-      ui.excuseDay = ''; ui.excuseWhy = ''; route();
-    } } }), treq.length ? h('small.muted', { text: ' Sent: ' + treq.slice(-3).map(function (r) { return dayLabel(r.day) + (excusedDays.indexOf(r.day) >= 0 ? ' ✔' : ' · waiting'); }).join(', ') }) : null));
-    card.appendChild(msgFor('excuse'));
     // ledger + CSV
     var lg = h('table.ledger.toklog', null, h('thead', null, h('tr', null, ['Day', 'What', '🪙'].map(function (x) { return h('th', { text: x }); }))));
     var lb = h('tbody');
     D.ledger.forEach(function (l) {
       if (l.kind === 'time' && !l.n && !l.minutes) return;
-      lb.appendChild(h('tr.' + l.kind, { 'data-line': l.id }, h('td', { text: dayLabel(l.day) }), h('td', { text: (l.kind === 'time' ? '⏱ ' : l.kind === 'triforce' ? '▲ ' : l.kind === 'spend' ? '🎟️ ' : l.kind === 'missed' ? '⚠ Missed day: ' : l.kind === 'excuse' ? '✋ ' : l.kind === 'adjust' ? 'Grown-up: ' : '') + l.why }), h('td.amt' + (l.n < 0 ? '.neg' : ''), { text: (l.n > 0 ? '+' : '') + l.n })));
+      lb.appendChild(h('tr.' + String(l.kind || 'line').replace(/[^a-z]/g, ''), { 'data-line': l.id }, h('td', { text: dayLabel(l.day) }), h('td', { text: ledgerText(l, D.tok.conversion) }), h('td.amt' + (l.n < 0 ? '.neg' : ''), { text: (l.n > 0 ? '+' : '') + l.n })));
     });
     lg.appendChild(lb);
-    card.appendChild(h('details.toklogbox', { open: !!ui.tokLogOpen, on: { toggle: function (e) { ui.tokLogOpen = e.target.open; } } }, h('summary', { text: 'Token ledger' }), lg));
+    card.appendChild(h('details.toklogbox', { id: 'toklogbox', open: !!ui.tokLogOpen, on: { toggle: function (e) { ui.tokLogOpen = e.target.open; } } }, h('summary', { text: 'Token ledger' }), lg));
     card.appendChild(h('div.row', null, h('button.btn', { text: '⬇ Download CSV (10 weeks)', id: 'csvbtn', on: { click: downloadCsv } })));
     card.appendChild(msgFor('time'));
     return card;
   }
-  function dayBefore(d) { var p = d.split('-'); var x = new Date(+p[0], +p[1] - 1, +p[2] - 1, 12); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
   /** The rule in one sentence (Hub). */
-  function ruleSentence(ts) {
-    return 'Rule now: every ' + ts.perMinutes + ' minutes of learning = 1 🪙, up to ' + ts.dailyMax + ' a day (daily goal ' + ts.dailyGoalMinutes + ' min); ' +
-      (ts.missedRule ? 'a day under ' + ts.goalMin + ' min takes ' + ts.take + ' 🪙 (never below 0); ' : 'no missed-day rule; ') +
-      'tickets cost ' + ts.ticketPrice + ' 🪙; a full Triforce = ' + ts.triforceTokens + ' 🪙.';
+  function ruleSentence(ts, plan) {
+    return 'Rule now: every ' + ts.perMinutes + ' minutes of learning = 1 🪙, up to ' + ts.dailyMax + ' a day; tickets cost ' + ts.ticketPrice + ' 🪙; ' +
+      (plan && plan.items && plan.items.length ? 'today\u2019s plan is ' + plan.minutes + ' min.' : 'no plan today.');
   }
   function saveTimeSettings() {
     var dr = ui.timeDraft || {};
     var old = readJSON(K.rewards) || {};
     var next = {};
-    for (var k in old) next[k] = old[k];
+    for (var k in old) if (k !== 'wallet') next[k] = old[k]; // 1.4: tokens only (no `wallet` part any more)
     if (!next.version) { next.version = 1; next.enabled = true; next.weeklyCap = 5; next.rewards = FW.DEFAULT_REWARDS; }
     var seed = null;
-    if (!old.tokens) currentRewards().list.forEach(function (r) { if (r.cost > 1) (seed = seed || {})[r.id] = r.price; }); // first save: keep old multi-Triforce rewards at N x 6
-    next.tokens = FW.makeTokenSettings(old.tokens, { perMinutes: dr.perMinutes, dailyMax: dr.dailyMax, ticketPrice: dr.ticketPrice, missedRule: !!dr.missedRule, goalMin: dr.goalMin, take: dr.take, dailyGoalMinutes: dr.dailyGoalMinutes, triforceTokens: dr.triforceTokens, prices: seed || (old.tokens && old.tokens.prices) || undefined });
+    if (!old.tokens) currentRewards().list.forEach(function (r) { if (r.cost > 1) (seed = seed || {})[r.id] = r.price; }); // first save: keep old multi-cost rewards at N x 6
+    next.tokens = endMissed(FW.makeTokenSettings(old.tokens, { perMinutes: dr.perMinutes, dailyMax: dr.dailyMax, ticketPrice: dr.ticketPrice, prices: seed || (old.tokens && old.tokens.prices) || undefined }));
     next.updatedAt = new Date().toISOString();
     FS.setSetting(K.rewards, next);
     ui.timeDraft = null;
     say('timeset', 'Saved. His laptops use it from their next sync.');
     route();
   }
+
+  // ---------- 1.4: the Today plan (familyApps.today.v1, a grown-up key his laptops read with wallet 1.5) ----------
+  // With wallet 1.5 the Hub uses FW.todayPlanSettings / FW.makeTodayPlan / FW.todayPlan; with 1.4.1 the same rules here.
+  var TODAY_KEY = (FW.KEYS && FW.KEYS.today) || 'familyApps.today.v1';
+  var WEEKDAYS = Array.isArray(FW.WEEKDAYS) && FW.WEEKDAYS.length === 7 ? FW.WEEKDAYS.slice() : ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  var WD = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+  var JS_DAY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  function copyItems(list) { return Array.isArray(list) && list.length && list.every(function (x) { return x && typeof x.app === 'string' && isFinite(Number(x.minutes)); }) ? list.map(function (x) { return { app: x.app, minutes: Math.round(Number(x.minutes)) }; }) : null; }
+  var PLAN_DEFAULT = copyItems(FW.TODAY_DEFAULT) || [{ app: 'math', minutes: 20 }, { app: 'grammar', minutes: 15 }, { app: 'language', minutes: 10 }, { app: 'music', minutes: 15 }];
+  var BONUS = Array.isArray(FW.BONUS_APPS) ? FW.BONUS_APPS.slice() : ['code', 'security'];
+  var todayReg = false;
+  /** Sync 1.3.3 does not know the key yet: register it once (before the first write) so the Hub may write it. */
+  function registerToday() {
+    if (todayReg) return true;
+    try { if (typeof FS.register === 'function') todayReg = FS.register('family', { settings: [TODAY_KEY], current: false }) !== false; } catch (e) { todayReg = false; }
+    return todayReg;
+  }
+  function clampMin(v, dflt) { var n = Math.round(Number(v)); return isFinite(n) ? Math.max(5, Math.min(120, n)) : dflt; }
+  function cleanItems(list) {
+    var seen = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (x) {
+      if (!x || out.length >= 6) return;
+      var a = String(x.app || ''), m = clampMin(x.minutes, null);
+      if (!appById(a) || seen[a] || m == null) return;
+      seen[a] = 1; out.push({ app: a, minutes: m });
+    });
+    return out;
+  }
+  function planSettingsLocal() {
+    var v = readJSON(TODAY_KEY), src = v && v.days && typeof v.days === 'object' ? v.days : {}, days = {}, custom = {};
+    WEEKDAYS.forEach(function (d) { custom[d] = Array.isArray(src[d]); days[d] = custom[d] ? cleanItems(src[d]) : PLAN_DEFAULT.map(function (x) { return { app: x.app, minutes: x.minutes }; }); });
+    return { v: 1, days: days, custom: custom };
+  }
+  function makePlanLocal(prev, change) {
+    var base = prev && prev.days && typeof prev.days === 'object' ? prev.days : {}, days = {};
+    WEEKDAYS.forEach(function (d) { if (Array.isArray(base[d])) days[d] = cleanItems(base[d]); });
+    change = change || {};
+    if (change.reset && !change.day) days = {};
+    else if (WEEKDAYS.indexOf(change.day) >= 0) { if (change.reset) delete days[change.day]; else days[change.day] = cleanItems(change.items); }
+    return { v: 1, days: days, updatedAt: new Date().toISOString() };
+  }
+  function planSettings() {
+    if (typeof FW.todayPlanSettings === 'function') { try { var s = FW.todayPlanSettings(); if (s && s.days) { var out = { v: 1, days: {}, custom: {} }; WEEKDAYS.forEach(function (d) { out.days[d] = (s.days[d] || []).map(function (x) { return { app: x.app, minutes: x.minutes }; }); out.custom[d] = !!(s.custom && s.custom[d]); }); return out; } } catch (e) {} }
+    return planSettingsLocal();
+  }
+  function makePlan(prev, change) { return typeof FW.makeTodayPlan === 'function' ? FW.makeTodayPlan(prev, change) : makePlanLocal(prev, change); }
+  function weekdayOf(day) { var p = String(day || '').split('-'); var x = p.length === 3 ? new Date(+p[0], +p[1] - 1, +p[2], 12) : new Date(); return JS_DAY[x.getDay()]; }
+  function planName(app) { var a = appById(app) || LOOK[app]; return a ? a.plan || a.name : app; }
+  /** Today's plan with his minutes so far (all his laptops, from the mirror): FW.todayPlan() (wallet 1.5) or the same here. */
+  function todayPlanNow() {
+    if (typeof FW.todayPlan === 'function') { try { var fp = withMirror(function () { return FW.todayPlan(); }); if (fp && Array.isArray(fp.items)) return fp; } catch (e) {} }
+    var td = withMirror(function () { return FW.timeToday(); }), wd = weekdayOf(td.day), items = planSettingsLocal().days[wd] || [], inPlan = {};
+    var out = items.map(function (x) { inPlan[x.app] = 1; var a = appById(x.app) || {}, done = td.apps[x.app] || 0; return { app: x.app, name: a.name || x.app, path: a.path || '', minutes: x.minutes, done: done, remaining: Math.max(0, x.minutes - done), complete: done >= x.minutes }; });
+    // bonus: the bonus apps not in today's plan, and any other app outside the plan he used today (as wallet 1.5 does)
+    var bonus = BONUS.concat(APPS.map(function (a) { return a.id; }).filter(function (id) { return BONUS.indexOf(id) < 0; })).filter(function (b) { return !inPlan[b] && appById(b) && (BONUS.indexOf(b) >= 0 || (td.apps[b] || 0) > 0); }).map(function (b) { var a = appById(b); return { app: b, name: a.name, path: a.path, done: td.apps[b] || 0 }; });
+    var total = 0, doneMin = 0;
+    out.forEach(function (x) { total += x.minutes; doneMin += Math.min(x.done, x.minutes); });
+    var nextUp = out.filter(function (x) { return !x.complete; })[0] || null;
+    return { day: td.day, weekday: wd, items: out, bonus: bonus, minutes: total, doneMinutes: doneMin, remaining: total - doneMin, complete: !nextUp, next: nextUp };
+  }
+  function todayCard() {
+    var p = todayPlanNow(), card = h('section.card.todaycard', { id: 'today' });
+    card.appendChild(h('div.sechead', null, h('h2', { text: 'Today' }), h('small', { text: (p.day ? dayLabel(p.day) : '') + (p.items.length ? ' · plan ' + p.minutes + ' min' : '') })));
+    if (!p.items.length) card.appendChild(h('p.planline', { id: 'todayline', text: 'No plan today: a free day.' }));
+    else {
+      var line = h('p.planline', { id: 'todayline' });
+      p.items.forEach(function (it, i) {
+        if (i) line.appendChild(document.createTextNode(' · '));
+        line.appendChild(h('span.pitem' + (it.complete ? '.done' : ''), { 'data-app': it.app, text: (it.complete ? '✔ ' : '') + planName(it.app) + ' ' + Math.min(it.done, it.minutes) + '/' + it.minutes }));
+      });
+      card.appendChild(line);
+      if (p.complete) card.appendChild(h('p.alldone', { id: 'alldone', text: 'All done today! 🎉' }));
+    }
+    var bonus = (p.bonus || []).filter(function (b) { return b.done > 0; });
+    if (bonus.length) card.appendChild(h('p.bonusline', { id: 'todaybonus', text: 'Bonus: ' + bonus.map(function (b) { return planName(b.app) + ' ' + b.done + ' min'; }).join(' · ') }));
+    card.appendChild(h('p.small.muted', null, 'Minutes from all his laptops. ', h('a', { href: '#plan', text: 'Change the plan', on: { click: function (e) { e.preventDefault(); var el = document.getElementById('plan'); if (el) el.scrollIntoView({ block: 'start' }); } } })));
+    return card;
+  }
+  // drawn arrows (an arrow character may be missing from a font)
+  var CHEVRON_UP = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 15l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var CHEVRON_DOWN = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function sameItems(a, b) { return JSON.stringify((a || []).map(function (x) { return [x.app, x.minutes]; })) === JSON.stringify((b || []).map(function (x) { return [x.app, x.minutes]; })); }
+  function planDirty(d, set) { var dr = (ui.planDraft || {})[d]; return !!dr && !sameItems(dr.map(function (x) { return { app: x.app, minutes: clampMin(x.minutes, 15) }; }), set.days[d]); }
+  function planEdit(d) { ui.planDraft = ui.planDraft || {}; return ui.planDraft[d] || (ui.planDraft[d] = (planSettings().days[d] || []).map(function (x) { return { app: x.app, minutes: x.minutes }; })); }
+  function planTotal(list) { return (list || []).reduce(function (s, x) { return s + clampMin(x.minutes, 0); }, 0); }
+  function planCard() {
+    var set = planSettings(), today = weekdayOf(withMirror(function () { return FW.timeToday(); }).day);
+    var day = WEEKDAYS.indexOf(ui.planDay) >= 0 ? ui.planDay : today;
+    ui.planDay = day;
+    ui.planDraft = ui.planDraft || {};
+    var items = ui.planDraft[day] || set.days[day] || [];
+    var card = h('section.card.plancard', { id: 'plan' });
+    card.appendChild(h('div.sechead', null, h('h2', { text: 'Today plan' }), h('small', { text: 'What "Today" asks for on his laptops' })));
+    card.appendChild(h('div.daytabs', { role: 'tablist', 'aria-label': 'Weekday' }, WEEKDAYS.map(function (d) {
+      var tot = planTotal(ui.planDraft[d] || set.days[d]);
+      return h('button.daytab' + (d === day ? '.sel' : '') + (set.custom[d] ? '.custom' : '') + (planDirty(d, set) ? '.dirty' : '') + (d === today ? '.istoday' : ''), { role: 'tab', 'aria-selected': d === day ? 'true' : 'false', 'data-day': d, title: WD[d] + (d === today ? ' (today)' : ''), on: { click: function () { ui.planDay = d; ui.planConfirm = false; route(); } } },
+        h('b', { text: WD[d].slice(0, 3) }), h('small', { text: tot ? tot + ' min' : 'free' }));
+    })));
+    var total = h('span.daytotal', { id: 'plantotal', text: planTotal(items) + ' min' });
+    card.appendChild(h('div.dayhead', null, h('h3', { text: WD[day] + (day === today ? ' (today)' : '') }), total,
+      h('small.muted', { id: 'planstate', text: planDirty(day, set) ? 'not saved yet' : set.custom[day] ? 'your plan for this day' : 'the default plan' })));
+    function refreshTotal() { total.textContent = planTotal(ui.planDraft[day] || items) + ' min'; }
+    if (!items.length) card.appendChild(h('p.muted.planempty', { text: 'No plan on ' + WD[day] + ': a free day. Add an app to plan it.' }));
+    else card.appendChild(h('ol.planlist', { id: 'planlist' }, items.map(function (it, i) {
+      var a = appById(it.app) || { name: it.app, icon: 'lesson_scroll', color: '#8a8270' }, bonus = BONUS.indexOf(it.app) >= 0;
+      var inp = h('input.inp.num.planmin', { type: 'number', min: 5, max: 120, step: 1, value: it.minutes, 'aria-label': 'Minutes for ' + a.name, on: {
+        input: function (e) { var n = Math.round(Number(e.target.value)); planEdit(day)[i].minutes = isFinite(n) ? n : it.minutes; refreshTotal(); },
+        change: function (e) { var n = clampMin(e.target.value, it.minutes); planEdit(day)[i].minutes = n; e.target.value = n; route(); } } });
+      function move(dir) { var l = planEdit(day), j = i + dir; if (j < 0 || j >= l.length) return; var t = l[i]; l[i] = l[j]; l[j] = t; route(); }
+      return h('li.planrow', { 'data-app': it.app, style: '--app:' + a.color },
+        h('span.pname', null, appIcon(a, 28), h('b', { text: a.name }), bonus ? h('small.bonustag', { text: 'bonus' }) : null),
+        h('label.pmin', null, inp, h('span', { text: ' min' })),
+        h('span.pbtns', null,
+          h('button.btn.icon.small', { html: CHEVRON_UP, title: 'Move up', 'aria-label': 'Move ' + a.name + ' up', disabled: i === 0, on: { click: function () { move(-1); } } }),
+          h('button.btn.icon.small', { html: CHEVRON_DOWN, title: 'Move down', 'aria-label': 'Move ' + a.name + ' down', disabled: i === items.length - 1, on: { click: function () { move(1); } } }),
+          h('button.btn.icon.small', { text: '×', title: 'Remove', 'aria-label': 'Remove ' + a.name, on: { click: function () { planEdit(day).splice(i, 1); route(); } } })));
+    })));
+    var avail = APPS.filter(function (a) { return !items.some(function (x) { return x.app === a.id; }); });
+    if (avail.length && items.length < 6) {
+      // the choice survives a re-render (a sync can redraw the Hub between picking an app and pressing Add)
+      var pick = avail.some(function (a) { return a.id === ui.planAdd; }) ? ui.planAdd : avail[0].id;
+      var sel = h('select.inp', { id: 'planadd', 'aria-label': 'App to add', on: { change: function (e) { ui.planAdd = e.target.value; } } }, avail.map(function (a) { return h('option', { value: a.id, selected: a.id === pick, text: a.name + (BONUS.indexOf(a.id) >= 0 ? ' (bonus)' : '') }); }));
+      card.appendChild(h('div.row.wrap.planaddrow', null, sel, h('button.btn', { id: 'planaddbtn', text: '+ Add', on: { click: function () {
+        var id = sel.value, d0 = PLAN_DEFAULT.filter(function (x) { return x.app === id; })[0];
+        ui.planAdd = null; planEdit(day).push({ app: id, minutes: d0 ? d0.minutes : 15 }); route();
+      } } })));
+    }
+    var dirty = WEEKDAYS.filter(function (d) { return planDirty(d, set); });
+    card.appendChild(h('div.row.wrap.planbtns', null,
+      h('button.btn.primary', { id: 'plansave', text: dirty.length > 1 || (dirty.length === 1 && dirty[0] !== day) ? 'Save plan (' + dirty.map(function (d) { return WD[d].slice(0, 3); }).join(', ') + ')' : 'Save ' + WD[day], disabled: !dirty.length, on: { click: savePlan } }),
+      h('button.btn', { id: 'planresetday', text: 'Reset this day', disabled: !set.custom[day] && !ui.planDraft[day], on: { click: function () { resetPlan(day); } } }),
+      h('button.btn.link', { id: 'planresetall', text: 'Reset all to default', on: { click: function () { ui.planConfirm = true; route(); } } })));
+    if (ui.planConfirm) card.appendChild(h('div.planconfirm', { id: 'planconfirm', role: 'alert' }, h('b', { text: 'Reset all 7 days to the default plan? ' }),
+      h('button.btn.primary', { id: 'planresetyes', text: 'Yes, reset all', on: { click: function () { resetPlan(null); } } }),
+      h('button.btn.link', { text: 'Cancel', on: { click: function () { ui.planConfirm = false; route(); } } })));
+    card.appendChild(msgFor('plan'));
+    card.appendChild(h('p.small.muted', { text: 'Default every day: ' + PLAN_DEFAULT.map(function (x) { return planName(x.app) + ' ' + x.minutes; }).join(' · ') + ' (' + planTotal(PLAN_DEFAULT) + ' min). ' +
+      BONUS.map(planName).join(' and ') + ' are bonus apps: their minutes still earn tokens. 5 to 120 minutes per app. His laptops get the plan on their next sync.' }));
+    return card;
+  }
+  function writePlan(v) {
+    registerToday();
+    if (FS.setSetting(TODAY_KEY, v)) return true;
+    say('plan', 'Could not save the plan on this laptop (is it still the grown-up device?).', true); route();
+    return false;
+  }
+  function savePlan() {
+    var set = planSettings(), days = WEEKDAYS.filter(function (d) { return planDirty(d, set); });
+    if (!days.length) return;
+    var next = readJSON(TODAY_KEY);
+    days.forEach(function (d) { next = makePlan(next, { day: d, items: ui.planDraft[d].map(function (x) { return { app: x.app, minutes: clampMin(x.minutes, 15) }; }) }); });
+    if (!writePlan(next)) return;
+    days.forEach(function (d) { delete ui.planDraft[d]; });
+    say('plan', 'Saved ' + days.map(function (d) { return WD[d]; }).join(', ') + '. His laptops get it on their next sync.');
+    route();
+  }
+  function resetPlan(day) {
+    var next = makePlan(readJSON(TODAY_KEY), day ? { day: day, reset: true } : { reset: true });
+    if (!writePlan(next)) return;
+    if (day) delete ui.planDraft[day]; else ui.planDraft = {};
+    ui.planConfirm = false;
+    say('plan', day ? WD[day] + ' is back to the default plan.' : 'All 7 days are back to the default plan.');
+    route();
+  }
   function dashboard() {
     var sec = h('section.dash', { id: 'dashboard' });
-    var m = FS.mirror(), has = !!m.items[K.wallet] || !!m.items[K.walletTime];
+    var m = FS.mirror(), has = !!m.items[K.wallet] || !!m.items[K.walletTime] || !!m.items[K.time || 'familyApps.time.v1'];
     alerts().forEach(function (a) { sec.appendChild(a); });
-    if (has || kidDevices().length) sec.appendChild(timeCard());
+    var any = has || kidDevices().length > 0;
+    if (any) { sec.appendChild(todayCard()); sec.appendChild(timeCard()); }
+    sec.appendChild(planCard()); // the plan can be set before his laptop joins
     sec.appendChild(h('div.sechead', null, h('h2', { text: 'This week per app' }), h('small', { text: m.at ? 'Updated ' + ago(m.at) : '' })));
-    if (!has && !kidDevices().length) { sec.appendChild(h('div.card.empty', { text: 'His week shows up here after his laptop is connected (step 6).' })); sec.appendChild(playerCard()); return sec; }
-    var rep = withMirror(function () { return FW.weeklyReport(0); }) || { apps: {} };
+    if (!any) { sec.appendChild(h('div.card.empty', { text: 'His week shows up here after his laptop is connected (step 6).' })); sec.appendChild(playerCard()); return sec; }
+    // 1.4: minutes this week and today from the time log (all laptops), lessons from each app's weekly summary
+    var tw = withMirror(function () { return { wk: FW.timeWeek(0), td: FW.timeToday() }; });
     var table = h('div.week');
     APPS.forEach(function (a) {
-      var r = rep.apps[a.id] || {}, s = summary(a.id), w = (s && s.week) || {};
-      var last = s && s.lastActive;
+      var s = summary(a.id), w = (s && s.week) || {}, last = s && s.lastActive, wkMin = 0;
+      tw.wk.days.forEach(function (d) { wkMin += d.apps[a.id] || 0; });
       table.appendChild(h('div.appcard', { 'data-app': a.id, style: '--app:' + a.color },
         h('div.apphead', null, appIcon(a, 30), h('b', { text: a.name }), h('small', { text: last ? ago(last) : 'not yet' })),
         h('div.nums', null,
-          h('div', null, h('span.n', { text: String(r.minutes || 0) }), h('small', { text: 'active min' })),
+          h('div', null, h('span.n', { text: String(wkMin) }), h('small', { text: 'active min' })),
           h('div', null, h('span.n', { text: String(w.lessons != null ? w.lessons : '—') }), h('small', { text: 'lessons' })),
-          h('div', null, h('span.n', { text: String(r.shards || 0) }), h('small', { text: 'shards' }))),
+          h('div', null, h('span.n', { text: String(tw.td.apps[a.id] || 0) }), h('small', { text: 'min today' }))),
         h('p.hl', { text: highlight(a.id, s) })));
     });
     sec.appendChild(table);
     sec.appendChild(ticketsCard());
-    sec.appendChild(walletCard());
+    sec.appendChild(tokensCard());
     sec.appendChild(h('div.two', null, codesCard(), devicesCard()));
     sec.appendChild(playerCard());
     return sec;
@@ -634,54 +757,23 @@
     if (used.length) card.appendChild(h('p.small.muted', { text: 'Recently used: ' + used.map(function (t) { return (t.emoji || '') + ' ' + (t.rewardText || '') + ' (' + when(t.usedAt || t.earnedAt) + ')'; }).join(' · ') }));
     return card;
   }
-  function walletCard() {
-    var bal = withMirror(function () { return FW.balance(); }) || {}, ev = withMirror(function () { return FW.events({ limit: 50 }); }) || [];
-    var reqs = requestsOf([K.walletAdjust, K.walletAdjust2 || 'familyApps.walletAdjust.v2']).slice().reverse(), d = done();
-    var target = h('select.inp', { 'aria-label': 'What to adjust' }, APPS.map(function (a) { return h('option', { value: a.id, text: a.name + ' · ' + a.shard + ' shards' }); }).concat([h('option', { value: 'tokens', text: 'Tokens 🪙' }), h('option', { value: 'rupees', text: 'Rupees' })]));
-    var amount = h('input.inp.num', { type: 'number', value: 1, min: -50, max: 200, 'aria-label': 'Amount (use minus to take away)' });
-    var reason = h('input.inp', { type: 'text', maxLength: 80, placeholder: 'Why (he sees this)', 'aria-label': 'Reason' });
-    var card = h('div.card', { id: 'wallet' }, h('h3', { text: 'Wallet' }),
-      h('div.balances', null, APPS.map(function (a) { return h('span.bal', { style: '--app:' + a.color, 'data-app': a.id, title: a.name + ' · ' + a.shard + ' shards' }, appIcon(a, 20), String(bal[a.id] || 0)); }), h('span.bal', null, h('img', { src: img('rupee_green'), alt: '', width: 20, height: 20 }), String(bal.rupees || 0) + ' rupees'), h('span.bal', { text: '🪙 ' + (bal.tokens || 0) + ' tokens' }), h('span.bal', { text: (bal.triforces || 0) + ' full Triforce' + (bal.triforces === 1 ? '' : 's') + ' (each one +' + (withMirror(function () { return FW.tokenSettings().triforceTokens; }) || 0) + ' 🪙, already counted)' })),
-      h('div.row.wrap.adjust', null, h('b', { text: '± Adjust' }), target, amount, reason, h('button.btn', { text: 'Send', on: { click: function () {
+  // 1.4: tokens only: the balance, give or take tokens (applied once on his laptop), and the last requests
+  function tokensCard() {
+    var tok = withMirror(function () { return FW.tokens(); }) || {};
+    var reqs = requestsOf([K.tokenReq || 'familyApps.tokenRequests.v1', K.tokenReq2 || 'familyApps.tokenRequests.v2']).filter(function (r) { return r.kind !== 'excuse' && r.amount; }).reverse(), d = done();
+    var dr = ui.tokDraft || (ui.tokDraft = { amount: 1, reason: '' }); // kept across re-renders (a sync can redraw the Hub)
+    var amount = h('input.inp.num', { type: 'number', id: 'tokamount', value: dr.amount, min: -50, max: 200, 'aria-label': 'Tokens (use minus to take away)', on: { input: function (e) { dr.amount = e.target.value; } } });
+    var reason = h('input.inp', { type: 'text', id: 'tokreason', maxLength: 80, placeholder: 'Why (he sees this)', 'aria-label': 'Reason', value: dr.reason, on: { input: function (e) { dr.reason = e.target.value; } } });
+    return h('div.card', { id: 'wallet' }, h('h3', { text: 'Tokens' }),
+      h('p.balances', null, h('span.bal', { id: 'tokbal', text: '🪙 ' + (tok.balance || 0) + ' saved' }), h('span.small.muted', { text: 'He spends them on the rewards in step 2 (tickets above).' })),
+      h('div.row.wrap.adjust', null, h('b', { text: '± Give or take tokens' }), amount, reason, h('button.btn', { id: 'toksend', text: 'Send', on: { click: function () {
         var n = Math.round(Number(amount.value) || 0);
         if (!n) { say('wallet', 'Choose an amount (use a minus sign to take away).', true); return route(); }
-        if (target.value === 'tokens') FS.request('tokens', { amount: n, reason: reason.value.trim() || 'From a grown-up' });
-        else FS.request('adjust', { app: target.value, amount: n, reason: reason.value.trim() || 'From a grown-up' });
-        say('wallet', 'Sent. It is applied once on his laptop.'); route();
+        var r = FS.request('tokens', { amount: n, reason: reason.value.trim() || 'From a grown-up' });
+        if (r) ui.tokDraft = null;
+        say('wallet', r ? 'Sent. It is applied once on his laptop.' : 'Could not send it.', !r); route();
       } } })), msgFor('wallet'),
-      reqs.length ? h('p.small', null, 'Requests: ', reqs.slice(0, 5).map(function (r) { return h('span.pill' + (d[r.id] ? '' : '.wait'), { text: (r.amount > 0 ? '+' : '') + r.amount + ' ' + (r.app === 'rupees' ? 'rupees' : appById(r.app) ? appById(r.app).shard + ' shards' : r.app) + (d[r.id] ? ' ✔' : ' · waiting') }); })) : null);
-    var tbl = h('table.ledger', null, h('thead', null, h('tr', null, ['When', 'App', 'What', 'Amount'].map(function (x) { return h('th', { text: x }); }))));
-    var tb = h('tbody');
-    var dl = withMirror(function () { return FW.daily ? FW.daily() : {}; }) || {}, rows = ev.map(function (e) { return { at: Date.parse(e.at) || 0, e: e }; });
-    var oldest = rows.length ? rows[rows.length - 1].at : 0;
-    Object.keys(dl).forEach(function (day) {
-      var parts = [], end = new Date(day + 'T23:59:59').getTime();
-      if (rows.length >= 50 && end < oldest) return;
-      APPS.forEach(function (a) {
-        var x = dl[day][a.id];
-        if (!x) return;
-        var bits = [];
-        if (x.repeat) bits.push(x.repeat + (x.repeat === 1 ? ' repeat' : ' repeats') + ' \u2014 no reward');
-        if (x.repeatRupees) bits.push(x.repeatRupees + (x.repeatRupees === 1 ? ' repeated answer' : ' repeated answers') + ' \u2014 no rupees');
-        if (x.banked) bits.push(x.banked + ' shards banked');
-        if (x.released) bits.push(x.released + ' banked shards paid');
-        if (bits.length) parts.push(a.name + ': ' + bits.join(', '));
-      });
-      if (parts.length) rows.push({ at: Math.min(end, Date.now()), sum: new Date(day + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ' \u00b7 ' + parts.join(' \u00b7 ') });
-    });
-    rows.sort(function (p, q) { return q.at - p.at; });
-    rows.forEach(function (r) {
-      if (r.sum) { tb.appendChild(h('tr.sumrow', null, h('td', { colSpan: 4, text: r.sum }))); return; }
-      var e = r.e;
-      var a = appById(e.app);
-      tb.appendChild(h('tr', { style: a ? '--rowc:' + a.color : null }, h('td', { text: when(e.at) }), h('td', { text: a ? a.name : e.app === 'family' ? 'All' : e.app }), h('td', { text: (e.kind === 'adjust' || e.tag === 'parent' ? 'Grown-up: ' : '') + (e.reason || e.kind) }), h('td.amt' + (e.amount < 0 ? '.neg' : ''), null, (e.amount > 0 ? '+' : '') + e.amount, e.kind === 'rupee' || e.kind === 'buy' ? h('img.ramt', { src: img('rupee_green'), alt: 'rupees', width: 14, height: 14 }) : null)));
-    });
-    tbl.appendChild(tb);
-    var rows = [].slice.call(tb.children);
-    rows.forEach(function (r, i) { if (i >= 8 && !ui.ledgerAll) r.style.display = 'none'; });
-    card.appendChild(h('div.ledgerbox', null, h('h4.lh', { text: 'Ledger · last ' + ev.length }), ev.length ? tbl : h('p.muted', { text: 'Nothing yet.' }),
-      ev.length > 8 ? h('button.btn.link', { text: ui.ledgerAll ? 'Show fewer' : 'Show all ' + ev.length, on: { click: function () { ui.ledgerAll = !ui.ledgerAll; route(); } } }) : null));
-    return card;
+      reqs.length ? h('p.small', null, 'Requests: ', reqs.slice(0, 5).map(function (r) { return h('span.pill' + (d[r.id] ? '' : '.wait'), { text: (r.amount > 0 ? '+' : '') + r.amount + ' 🪙' + (d[r.id] ? ' ✔' : ' · waiting') }); })) : null);
   }
   function codesCard() {
     var ta = h('textarea.inp.codes', { rows: 2, placeholder: 'Paste new MA1:… / MQ1:… codes', 'aria-label': 'New setup codes' });
