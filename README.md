@@ -1,6 +1,6 @@
 # Family Hub
 
-The grown-up's one place for the four learning apps on this site (Math Arena, Language Quest, Code Quest, Music Quest).
+The grown-up's one place for the six learning apps on this site (Math Arena, Language Quest, Code Quest, Music Quest, Grammar & Spelling Quest, Security Quest).
 
 - **Set up once** (on the grown-up's laptop): one PIN, rewards, the private setup codes, an optional AI key, one look, then **Connect his laptop** with one link.
 - **His laptop:** open the family link once. Everything else arrives by itself.

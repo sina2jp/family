@@ -7,15 +7,33 @@
   var HUB_KEY = 'familyApps.hub.v1'; // grown-up laptop only: which optional steps were skipped
   var SITE = PREVIEW ? 'https://sina2jp.github.io/' : new URL('../', location.href).href;
   var HUB_URL = PREVIEW ? 'https://sina2jp.github.io/family/' : new URL('./', location.href).href.split('#')[0];
-  var HUB_VERSION = '1.2.0';
-  var APPS = [
-    { id: 'math', name: 'Math Arena', path: 'math-arena/', icon: 'medallion_light', color: '#b8860b' },
-    { id: 'language', name: 'Language Quest', path: 'language-quest/', icon: 'medallion_forest', color: '#2f7d3b' },
-    { id: 'code', name: 'Code Quest', path: 'code-quest/', icon: 'medallion_fire', color: '#b8442e' },
-    { id: 'music', name: 'Music Quest', path: 'music-quest/', icon: 'medallion_water', color: '#2e64a8' },
-  ];
+  var HUB_VERSION = '1.3.0';
+  // 1.3: the apps come from the wallet's registry (FW.APPS / FW.APP_INFO). The Hub adds its own look per app (icon, the
+  // deeper Hub color, the short table label, the path from the site root), in the contract's order; an app the registry
+  // adds later shows up too, with its registry name and color.
+  var LOOK = {
+    math: { name: 'Math Arena', shard: 'Wisdom', path: 'math-arena/', icon: 'medallion_light', color: '#b8860b', short: 'Math' },
+    language: { name: 'Language Quest', shard: 'Courage', path: 'language-quest/', icon: 'medallion_forest', color: '#2f7d3b', short: 'Lang.' },
+    code: { name: 'Code Quest', shard: 'Power', path: 'code-quest/', icon: 'medallion_fire', color: '#b8442e', short: 'Code' },
+    music: { name: 'Music Quest', shard: 'Song', path: 'music-quest/', icon: 'medallion_water', color: '#2e64a8', short: 'Music' },
+    grammar: { name: 'Grammar & Spelling Quest', shard: 'Scroll', path: 'grammar-quest/', icon: 'lesson_scroll', color: '#6e45ad', short: 'Gram.' },
+    security: { name: 'Security Quest', shard: 'Shield', path: 'security-quest/', icon: 'shield.svg', color: '#1d7f75', short: 'Sec.' },
+  };
+  var ORDER = Object.keys(LOOK);
+  var LEGACY = (FW.LEGACY_APPS || ['math', 'language', 'code', 'music']).slice(); // the apps every older wallet knows
+  var APPS = (Array.isArray(FW.APPS) && FW.APPS.length ? FW.APPS.slice() : ORDER.slice())
+    .map(function (id, i) { return { id: id, i: i, k: ORDER.indexOf(id) < 0 ? ORDER.length + i : ORDER.indexOf(id) }; })
+    .sort(function (a, b) { return a.k - b.k; })
+    .map(function (x) {
+      var id = x.id, info = (FW.APP_INFO && FW.APP_INFO[id]) || {}, l = LOOK[id] || {}, name = l.name || info.name || id;
+      return { id: id, name: name, shard: info.shard || l.shard || 'Shard', path: l.path || String(info.path || id + '/').replace(/^(\.\.\/)+/, ''), icon: l.icon || 'lesson_scroll', color: l.color || info.color || '#5a6b62', short: l.short || (name.split(' ')[0].length > 6 ? name.slice(0, 4) + '.' : name.split(' ')[0]) };
+    });
+  var NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  function allApps(word) { return 'all ' + (word ? NUM[APPS.length] || APPS.length : APPS.length) + ' apps'; }
+  function appById(id) { return APPS.filter(function (a) { return a.id === id; })[0] || null; }
+  function listNames() { var n = APPS.map(function (a) { return a.name; }); return n.length > 1 ? n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : n.join(''); }
   var IMG = window.__HUB_IMG__ || {};
-  function img(name) { return IMG[name] || 'kit/' + name + '.webp'; }
+  function img(name) { return IMG[name] || 'kit/' + (/\.(svg|webp|png)$/.test(name) ? name : name + '.webp'); }
   var root = document.getElementById('app');
   var stash = { join: null, importText: '' };
   var ui = { open: null, msg: {}, pair: null, test: null, pendingApprove: {} };
@@ -104,7 +122,7 @@
 
   // ---------- welcome (this browser is not connected) ----------
   function renderWelcome() {
-    var main = shell('Family Hub', 'Set up all four learning apps once, here on your laptop.');
+    var main = shell('Family Hub', 'Set up ' + allApps(true).replace('apps', 'learning apps') + ' once, here on your laptop.');
     var input = h('input.inp', { type: 'url', placeholder: 'https://script.google.com/macros/s/…/exec', 'aria-label': 'Family backend address', spellcheck: false, autocomplete: 'off' });
     var msg = h('p.msg', { role: 'status' });
     var btn = h('button.btn.primary.big', { text: 'Set up our family', on: { click: function () {
@@ -118,7 +136,7 @@
     var jmsg = h('p.msg');
     main.appendChild(h('section.card.hero', null,
       h('h2', { text: 'Set up our family' }),
-      h('p', { text: 'One place for the PIN, rewards, setup codes, the AI key and the look of all four apps. Each of his laptops picks it all up after one link. You see his week here.' }),
+      h('p', { text: 'One place for the PIN, rewards, setup codes, the AI key and the look of ' + allApps(true) + '. Each of his laptops picks it all up after one link. You see his week here.' }),
       h('label.lbl', { text: 'Family backend address (the web app URL from DEPLOY.md, ends with /exec)' }), input, btn, msg,
       stash.importText ? h('p.note', { text: 'Your private setup codes are ready. They are imported right after setup.' }) : null));
     main.appendChild(h('details.card.small', null, h('summary', { text: 'Already set up on another laptop?' }),
@@ -135,7 +153,7 @@
 
   // ---------- grown-up hub ----------
   var STEPS = [
-    { id: 'pin', title: 'One PIN for all 4 apps', icon: 'key_small' },
+    { id: 'pin', title: 'One PIN for ' + allApps(), icon: 'key_small' },
     { id: 'rewards', title: 'Rewards', icon: 'chest_closed' },
     { id: 'codes', title: 'Private setup codes', icon: 'lesson_scroll' },
     { id: 'ai', title: 'AI key (optional)', icon: 'ocarina_fairy' },
@@ -198,7 +216,7 @@
   function pinBody() {
     var a = h('input.inp.pin', { type: 'password', inputMode: 'numeric', maxLength: 4, placeholder: '4 digits', autocomplete: 'new-password', 'aria-label': 'New PIN' });
     var b = h('input.inp.pin', { type: 'password', inputMode: 'numeric', maxLength: 4, placeholder: 'again', autocomplete: 'new-password', 'aria-label': 'Repeat PIN' });
-    return [h('p', { text: 'This PIN unlocks the grown-up corner in Math Arena, Language Quest, Code Quest and Music Quest. It replaces any PIN set inside the apps.' }),
+    return [h('p', { text: 'This PIN unlocks the grown-up corner in ' + listNames() + '. It replaces any PIN set inside the apps.' }),
       h('div.row', null, a, b, h('button.btn.primary', { text: FS.pinIsSet() ? 'Change PIN' : 'Save PIN', on: { click: function () {
         if (!/^\d{4}$/.test(a.value)) { say('pin', 'Use 4 digits.', true); return route(); }
         if (a.value !== b.value) { say('pin', 'The two PINs are different.', true); return route(); }
@@ -211,7 +229,25 @@
     var conf = !!(r && r.tokens && typeof r.tokens === 'object'), tk = (r && r.tokens) || {}, tp = tk.ticketPrice || 6, tri = tk.triforceTokens != null ? tk.triforceTokens : 6;
     // a reward's own price, else the ticket price; before token settings exist, an old cost of N Triforces = N x 6
     var list = (r && Array.isArray(r.rewards) && r.rewards.length ? r.rewards : FW.DEFAULT_REWARDS).map(function (x) { var c = (ws.costs && ws.costs[x.id]) || 1; return { id: x.id, emoji: x.emoji, text: x.text, cost: c, price: (tk.prices && tk.prices[x.id]) || (!conf && ws.costs && ws.costs[x.id] ? Math.max(1, c * (tri || tp)) : tp) }; });
-    return { list: list, weeklyCap: r && r.weeklyCap != null ? r.weeklyCap : 5, appsInSet: ws.appsInSet || FW.DEFAULT_SETTINGS.appsInSet.slice(), per: (ws.perApp && ws.perApp.math) || 3, noRepeats: ws.noRepeats !== false, onceDailyCap: ws.onceDailyCap != null ? ws.onceDailyCap : 6 };
+    return { list: list, weeklyCap: r && r.weeklyCap != null ? r.weeklyCap : 5, appsInSet: currentSet(ws), per: (ws.perApp && ws.perApp.math) || 3, noRepeats: ws.noRepeats !== false, onceDailyCap: ws.onceDailyCap != null ? ws.onceDailyCap : 6 };
+  }
+  // 1.3: the Triforce set as stored: appsInSet holds the legacy members only (older wallets know only those) and
+  // appsInSetExtra the new ones; the set is their union. The default stays the original 4 apps.
+  function currentSet(ws) {
+    var has = Array.isArray(ws.appsInSet) || Array.isArray(ws.appsInSetExtra);
+    var s = has ? [].concat(ws.appsInSet || [], ws.appsInSetExtra || []) : FW.DEFAULT_SETTINGS.appsInSet.slice();
+    return APPS.map(function (a) { return a.id; }).filter(function (id) { return s.indexOf(id) >= 0; });
+  }
+  function splitSet(list) {
+    if (FW.splitSet) return FW.splitSet(list);
+    var ids = APPS.map(function (a) { return a.id; }).filter(function (id) { return list.indexOf(id) >= 0; });
+    return { appsInSet: ids.filter(function (id) { return LEGACY.indexOf(id) >= 0; }), appsInSetExtra: ids.filter(function (id) { return LEGACY.indexOf(id) < 0; }) };
+  }
+  function splitPerApp(map) {
+    if (FW.splitPerApp) return FW.splitPerApp(map);
+    var out = { perApp: {}, perAppExtra: {} };
+    for (var id in map) (LEGACY.indexOf(id) >= 0 ? out.perApp : out.perAppExtra)[id] = map[id];
+    return out;
   }
   function rewardsBody() {
     var cur = ui.rewardsDraft || (ui.rewardsDraft = currentRewards());
@@ -227,9 +263,14 @@
     });
     var cap = h('input.inp.num', { type: 'number', min: 0, max: 14, value: cur.weeklyCap, 'aria-label': 'Weekly cap', on: { input: function (e) { cur.weeklyCap = Number(e.target.value); } } });
     var per = h('input.inp.num', { type: 'number', min: 1, max: 6, value: cur.per, 'aria-label': 'Shards per app', on: { input: function (e) { cur.per = Number(e.target.value); } } });
-    var apps = h('div.apps', null, APPS.map(function (a) {
-      return h('label.check', null, h('input', { type: 'checkbox', checked: cur.appsInSet.indexOf(a.id) >= 0, on: { change: function (e) { var s = cur.appsInSet.filter(function (x) { return x !== a.id; }); if (e.target.checked) s.push(a.id); cur.appsInSet = APPS.map(function (x) { return x.id; }).filter(function (x) { return s.indexOf(x) >= 0; }); } } }), appIcon(a, 22), a.name);
-    }));
+    function setBox(a, locked) {
+      return h('label.check' + (locked ? '.locked' : ''), null, h('input', { type: 'checkbox', checked: cur.appsInSet.indexOf(a.id) >= 0, disabled: !!locked, on: { change: function (e) { var s = cur.appsInSet.filter(function (x) { return x !== a.id; }); if (e.target.checked) s.push(a.id); cur.appsInSet = APPS.map(function (x) { return x.id; }).filter(function (x) { return s.indexOf(x) >= 0; }); } } }), appIcon(a, 22), a.name);
+    }
+    // 1.3: the new apps on their own row: a live app still on wallet 1.3.0 counts a full set from the original apps only
+    var newer = APPS.filter(function (a) { return LEGACY.indexOf(a.id) < 0; }), gate = newer.length ? newAppsGate() : { ready: true };
+    var apps = [h('div.apps', null, APPS.filter(function (a) { return LEGACY.indexOf(a.id) >= 0; }).map(function (a) { return setBox(a); })),
+      newer.length ? h('div.apps.newapps', null, newer.map(function (a) { return setBox(a, !gate.ready); }),
+        gate.ready ? h('small.sethint', { text: 'Add these to the Triforce after the other ' + LEGACY.length + ' apps have this update on his laptops (they ship together).' }) : h('small.sethint.lock', { id: 'setlock', text: lockText(gate) })) : null];
     return [h('p', { text: 'Tickets cost tokens (🪙): 1 hour of learning = 6 🪙 = 1 reward. He earns 1 token for every 10 minutes of learning (see Time & tokens), and +6 for every full Triforce of shards. You approve tickets here or with the PIN on his laptop.' }),
       rows,
       cur.list.length < 8 ? h('button.btn.link', { text: '+ Add a reward', on: { click: function () { cur.list.push({ id: 'r' + Date.now().toString(36), emoji: '🎁', text: 'New reward', cost: 1, price: 6 }); route(); } } }) : null,
@@ -240,6 +281,24 @@
         h('label.lbl.inline', null, 'Max lesson shards per app per day: ', h('input.inp.num', { type: 'number', min: 0, max: 50, value: cur.onceDailyCap, 'aria-label': 'Max lesson shards per app per day', id: 'oncecap', on: { input: function (e) { cur.onceDailyCap = Number(e.target.value); } } })),
         h('p.small.muted', { text: policyText(cur.noRepeats, cur.onceDailyCap) })),
       h('div.row', null, h('button.btn.primary', { text: 'Save rewards', on: { click: saveRewards } })), msgFor('rewards')];
+  }
+  // 1.3 (sync 1.3.2): the new apps can join the Triforce only when every app on his laptops runs wallet 1.4+ (an older
+  // app counts a full set from the original apps only). An older sync without the check counts as locked. Apps already in
+  // the set stay in it (their boxes stay checked, only greyed out).
+  function newAppsGate() {
+    if (typeof FS.newAppsReady !== 'function') return { ready: false, missing: null };
+    try { var r = FS.newAppsReady({ days: 14 }) || {}; return { ready: !!r.ready, missing: Array.isArray(r.missing) ? r.missing : [] }; } catch (e) { return { ready: false, missing: null }; }
+  }
+  function lockText(gate) {
+    var meta = devMeta(), kids = allKids(), seen = {}, list = [];
+    (gate.missing || []).forEach(function (m) {
+      var d = kids.filter(function (x) { return x.id === m.device; })[0], a = appById(m.app) || LOOK[m.app];
+      var where = (m.device && meta.names[m.device]) || m.name || (d ? labelOf(d) : 'one of his laptops');
+      var t = (a ? a.name : m.app || 'An app') + ' on ' + where + ' (old version)';
+      if (!seen[t]) { seen[t] = 1; list.push(t); }
+    });
+    var shown = list.slice(0, 4).join(', ') + (list.length > 4 ? ' and ' + (list.length - 4) + ' more' : '');
+    return 'Locked until every app on his laptops has the update' + (shown ? ': ' + shown : '') + '. This keeps the Triforce the same in every app.';
   }
   function policyText(on, cap) {
     var c = Math.max(0, Math.round(Number(cap) || 0));
@@ -258,9 +317,11 @@
     // own prices only where they differ from the ticket price (the rest follow it); costs (in Triforces) for older app copies
     cur.list.forEach(function (r) { var pr = Math.max(1, Math.min(100, Math.round(Number(r.price) || defPrice))); if (pr !== defPrice) prices[String(r.id).slice(0, 40)] = pr; costs[String(r.id).slice(0, 40)] = Math.max(1, Math.min(5, Math.ceil(pr / 6))); });
     var tokensObj = FW.makeTokenSettings(old.tokens, { prices: prices });
-    FS.setSetting(K.rewards, { version: 1, enabled: old.enabled !== false, tokensPerTicket: old.tokensPerTicket || 3, weeklyCap: Math.max(0, Math.min(14, Math.round(cur.weeklyCap))), rewards: list, tokens: tokensObj, updatedAt: new Date().toISOString(), wallet: { mode: 'balanced', appsInSet: cur.appsInSet.slice(), perApp: perApp, costs: costs, noRepeats: cur.noRepeats !== false, onceDailyCap: Math.max(0, Math.min(50, Math.round(Number(cur.onceDailyCap)))) } });
+    // 1.3 (contract 1.4): legacy members in appsInSet/perApp, the new apps in appsInSetExtra/perAppExtra, so older tabs see no change
+    var set = splitSet(cur.appsInSet.slice()), pa = splitPerApp(perApp);
+    FS.setSetting(K.rewards, { version: 1, enabled: old.enabled !== false, tokensPerTicket: old.tokensPerTicket || 3, weeklyCap: Math.max(0, Math.min(14, Math.round(cur.weeklyCap))), rewards: list, tokens: tokensObj, updatedAt: new Date().toISOString(), wallet: { mode: 'balanced', appsInSet: set.appsInSet, appsInSetExtra: set.appsInSetExtra, perApp: pa.perApp, perAppExtra: pa.perAppExtra, costs: costs, noRepeats: cur.noRepeats !== false, onceDailyCap: Math.max(0, Math.min(50, Math.round(Number(cur.onceDailyCap)))) } });
     ui.rewardsDraft = null;
-    say('rewards', /our pet/i.test(JSON.stringify(list)) ? 'Saved. Tip: rename "Play time with our pet".' : 'Saved for all 4 apps.');
+    say('rewards', /our pet/i.test(JSON.stringify(list)) ? 'Saved. Tip: rename "Play time with our pet".' : 'Saved for ' + allApps() + '.');
     ui.open = /our pet/i.test(JSON.stringify(list)) ? 'rewards' : next('rewards');
     route();
   }
@@ -306,7 +367,7 @@
   function lookBody() {
     var cur = FS.look() || 'hyrule';
     function opt(id, title, pic, text) {
-      return h('button.lookopt' + (cur === id ? '.sel' : ''), { 'aria-pressed': cur === id ? 'true' : 'false', on: { click: function () { FS.setSetting(K.look, { v: 1, skin: id, updatedAt: new Date().toISOString() }); say('look', title + ' for all 4 apps.'); ui.open = next('look'); route(); } } },
+      return h('button.lookopt' + (cur === id ? '.sel' : ''), { 'aria-pressed': cur === id ? 'true' : 'false', on: { click: function () { FS.setSetting(K.look, { v: 1, skin: id, updatedAt: new Date().toISOString() }); say('look', title + ' for ' + allApps() + '.'); ui.open = next('look'); route(); } } },
         h('img', { src: pic, alt: '' }), h('b', { text: title }), h('small', { text: text }));
     }
     return [h('div.looks', null, opt('hyrule', 'Hyrule', img('kokiri_16x9_800'), 'The adventure look (default)'), opt('grove', 'Starlit Grove', IMG.grove || 'kit/bg_meadow.svg', 'An original look with no game characters')), msgFor('look')];
@@ -318,7 +379,7 @@
     var pair = ui.pair;
     var left = pair ? Math.max(0, Math.round((Date.parse(pair.expiresAt) - Date.now()) / 1000)) : 0;
     if (pair && left > 0 && !ui.pairTimer) ui.pairTimer = setInterval(function () { var el = document.getElementById('pairleft'); if (!ui.pair || !el) { clearInterval(ui.pairTimer); ui.pairTimer = null; return; } var s = Math.max(0, Math.round((Date.parse(ui.pair.expiresAt) - Date.now()) / 1000)); el.textContent = s ? Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2) + ' left' : 'expired'; }, 1000);
-    return [h('p', { text: 'Open this link once on each laptop he uses, in Chrome (about 30 seconds each). It connects all 4 apps on that laptop, keeps what he already did there, brings over everything you set here, and asks for the microphone once. After that, any of his laptops just works: his progress follows him.' }),
+    return [h('p', { text: 'Open this link once on each laptop he uses, in Chrome (about 30 seconds each). It connects ' + allApps() + ' on that laptop, keeps what he already did there, brings over everything you set here, and asks for the microphone once. After that, any of his laptops just works: his progress follows him.' }),
       h('div.connect', null, h('div', null, field,
         h('div.row', null, h('button.btn.primary', { text: 'Copy link', on: { click: function () { (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () { say('connect', 'Copied. Send it to his laptop (Messages, AirDrop, or an email to yourself).'); route(); }, function () { field.select(); say('connect', 'Select the link and copy it.'); route(); }); } } }),
           h('button.btn', { text: pair && left > 0 ? 'New code' : 'Show a 6-character code', on: { click: function () { FS.pairCreate().then(function (p) { ui.pair = p; route(); }, function (e) { say('connect', (e && e.message) || 'Could not make a code.', true); route(); }); } } })),
@@ -343,8 +404,15 @@
     if (app === 'language') { if (w.wordsLearned != null) bits.push(w.wordsLearned + (w.wordsLearned === 1 ? ' new word' : ' new words')); if (t.wordsLearned != null) bits.push(t.wordsLearned + ' total'); }
     if (app === 'code') { if (w.gamesBuilt != null) bits.push(w.gamesBuilt + (w.gamesBuilt === 1 ? ' game built' : ' games built')); if (t.gamesBuilt != null) bits.push(t.gamesBuilt + ' total'); }
     if (app === 'music') { if (w.practiceMin != null) bits.push(w.practiceMin + ' min practice'); if (w.piecesPracticed != null) bits.push(w.piecesPracticed + (w.piecesPracticed === 1 ? ' piece' : ' pieces')); }
+    if (LEGACY.indexOf(app) < 0) { // 1.3: the generic summary (grammar, security): { week: { lessons, mastered, accuracy }, total: { mastered, learning, lessons, of } }
+      if (isNum(t.mastered)) bits.push('Mastered ' + t.mastered + (isNum(t.of) ? ' of ' + t.of : ''));
+      if (isNum(t.learning)) bits.push('learning ' + t.learning);
+      if (isNum(w.lessons)) bits.push(w.lessons + (w.lessons === 1 ? ' lesson' : ' lessons') + ' this week');
+      if (isNum(w.accuracy)) bits.push(Math.round(w.accuracy) + '% right');
+    }
     return bits.join(' · ') || '—';
   }
+  function isNum(x) { return typeof x === 'number' && isFinite(x); }
   // ---------- 1.2: Time & tokens (first on the dashboard) ----------
   var DN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   function dayLabel(d) { var p = d.split('-'); var x = new Date(+p[0], +p[1] - 1, +p[2], 12); return DN[x.getDay()] + ' ' + x.toLocaleDateString([], { month: 'short', day: 'numeric' }); }
@@ -356,9 +424,15 @@
   }
   function csvFor() {
     var rows = withMirror(function () { return FW.timeDays(70); });
-    var lines = ['date,math_min,language_min,code_min,music_min,total_min,tokens,missed_day'];
-    rows.forEach(function (r) { lines.push([r.day, r.apps.math, r.apps.language, r.apps.code, r.apps.music, r.minutes, r.tokens, r.missed || 0].join(',')); });
+    var cols = timeCols(rows);
+    var lines = [['date'].concat(cols.map(function (a) { return a.id + '_min'; }), ['total_min', 'tokens', 'missed_day']).join(',')];
+    rows.forEach(function (r) { lines.push([r.day].concat(cols.map(function (a) { return r.apps[a.id] || 0; }), [r.minutes, r.tokens, r.missed || 0]).join(',')); });
     return lines.join('\n') + '\n';
+  }
+  // the app columns of the time views: every app, plus "Other" only when an app this wallet does not know yet logged time
+  function timeCols(days) {
+    var other = days.some(function (d) { return d.apps && d.apps.other; });
+    return other ? APPS.concat([{ id: 'other', name: 'Other apps', short: 'Other', icon: 'lesson_scroll', color: '#8a8270' }]) : APPS;
   }
   function downloadCsv() {
     var text = csvFor(), name = 'learning-time-' + new Date().toISOString().slice(0, 10) + '.csv';
@@ -377,9 +451,9 @@
     var D = timeData(), td = D.td, ts = D.ts;
     var card = h('section.card.timecard', { id: 'time' });
     card.appendChild(h('div.sechead', null, h('h2', { text: 'Time & tokens' }), h('span.big', { text: '🪙 ' + D.tok.balance + ' saved' })));
-    var max = Math.max(td.perMinutes * 3, 1);
-    APPS.forEach(function (a) { max = Math.max(max, td.apps[a.id] || 0); });
-    card.appendChild(h('div.todaybars', null, APPS.map(function (a) {
+    var max = Math.max(td.perMinutes * 3, 1), todayCols = timeCols([td]);
+    todayCols.forEach(function (a) { max = Math.max(max, td.apps[a.id] || 0); });
+    card.appendChild(h('div.todaybars', null, todayCols.map(function (a) {
       var m = td.apps[a.id] || 0;
       return h('div.tbar', { 'data-app': a.id }, appIcon(a, 26), h('b', { text: a.name }), h('span.track', null, h('span.fill', { style: 'width:' + Math.min(100, Math.round(m / max * 100)) + '%;background:' + a.color })), h('span.tmin', { text: m + ' min' }));
     })));
@@ -387,18 +461,18 @@
       h('div', null, h('b', { text: td.minutes + '/' + td.goal }), h('small', { text: 'min today (goal)' })),
       h('div', null, h('b', { text: '🪙 ' + td.tokens }), h('small', { text: 'tokens today (max ' + td.dailyMax + ')' })),
       h('div', null, h('b', { text: td.capped ? 'Max ✔' : td.nextIn + ' min' }), h('small', { text: td.capped ? 'daily max reached' : 'to the next token' }))));
-    card.appendChild(h('p.small.muted', { text: 'All 4 apps and all his laptops count. Credited automatically; nothing for him to collect.' + (td.atRisk ? ' Today is still under ' + td.missedGoal + ' min.' : '') }));
+    card.appendChild(h('p.small.muted', { text: 'All ' + APPS.length + ' apps and all his laptops count. Credited automatically; nothing for him to collect.' + (td.atRisk ? ' Today is still under ' + td.missedGoal + ' min.' : '') }));
     // this week: days x apps
-    var SHORT = { math: 'Math', language: 'Lang.', code: 'Code', music: 'Music' };
-    var tbl = h('table.weektbl', null, h('thead', null, h('tr', null, h('th', { text: 'This week' }), APPS.map(function (a) { return h('th', null, h('span.long', { text: a.name.split(' ')[0] }), h('span.short', { text: SHORT[a.id] || a.name })); }), h('th', { text: 'Total' }), h('th', null, h('span.long', { text: '🪙 Tokens' }), h('span.short', { text: '🪙' })))));
+    var cols = timeCols(D.wk.days);
+    var tbl = h('table.weektbl', null, h('thead', null, h('tr', null, h('th', { text: 'This week' }), cols.map(function (a) { return h('th', { title: a.name }, h('span.long', { text: a.name.split(' ')[0] }), h('span.short', { text: a.short || a.name })); }), h('th', { text: 'Total' }), h('th', null, h('span.long', { text: '🪙 Tokens' }), h('span.short', { text: '🪙' })))));
     var tb = h('tbody');
     D.wk.days.forEach(function (d) {
       var future = d.day > td.day;
       var dl = dayLabel(d.day), dls = dl.replace(/ [A-Z][a-z]{2} /, ' ');
-      tb.appendChild(h('tr' + (d.day === td.day ? '.today' : '') + (future ? '.future' : ''), { 'data-day': d.day }, h('td', null, h('span.long', { text: dl }), h('span.short', { text: dls })), APPS.map(function (a) { return h('td', { text: future ? '' : d.apps[a.id] ? String(d.apps[a.id]) : '·' }); }), h('td', null, h('b', { text: future ? '' : String(d.minutes) })), h('td', { text: future ? '' : String(d.tokens) + (d.missed ? ' (' + d.missed + ')' : '') + (d.excused ? ' ✋' : '') })));
+      tb.appendChild(h('tr' + (d.day === td.day ? '.today' : '') + (future ? '.future' : ''), { 'data-day': d.day }, h('td', null, h('span.long', { text: dl }), h('span.short', { text: dls })), cols.map(function (a) { return h('td', { text: future ? '' : d.apps[a.id] ? String(d.apps[a.id]) : '·' }); }), h('td', null, h('b', { text: future ? '' : String(d.minutes) })), h('td', { text: future ? '' : String(d.tokens) + (d.missed ? ' (' + d.missed + ')' : '') + (d.excused ? ' ✋' : '') })));
     });
-    var sum = {}; APPS.forEach(function (a) { sum[a.id] = 0; D.wk.days.forEach(function (d) { sum[a.id] += d.apps[a.id] || 0; }); });
-    tb.appendChild(h('tr.total', null, h('td', { text: 'Week' }), APPS.map(function (a) { return h('td', { text: String(sum[a.id]) }); }), h('td', null, h('b', { text: String(D.wk.minutes) })), h('td', { text: String(D.wk.tokens) })));
+    var sum = {}; cols.forEach(function (a) { sum[a.id] = 0; D.wk.days.forEach(function (d) { sum[a.id] += d.apps[a.id] || 0; }); });
+    tb.appendChild(h('tr.total', null, h('td', { text: 'Week' }), cols.map(function (a) { return h('td', { text: String(sum[a.id]) }); }), h('td', null, h('b', { text: String(D.wk.minutes) })), h('td', { text: String(D.wk.tokens) })));
     tbl.appendChild(tb);
     card.appendChild(h('div.tblwrap', null, tbl));
     // last 4 weeks
@@ -426,7 +500,7 @@
       h('div.row', null, h('button.btn.primary', { text: 'Save token settings', id: 'savetime', on: { click: saveTimeSettings } })), msgFor('timeset')));
     // excuse a day (sick, travel): a request his laptops apply once; it cancels that day's missed-day penalty
     var missedDays = D.ledger.filter(function (l) { return l.kind === 'missed'; }).map(function (l) { return l.day; });
-    var treq = ((readJSON('familyApps.tokenRequests.v1') || {}).requests || []).filter(function (r) { return r.kind === 'excuse'; });
+    var treq = requestsOf([K.tokenReq || 'familyApps.tokenRequests.v1', K.tokenReq2 || 'familyApps.tokenRequests.v2']).filter(function (r) { return r.kind === 'excuse'; });
     var excusedDays = D.ledger.filter(function (l) { return l.kind === 'excuse'; }).map(function (l) { return l.day; });
     var exDay = h('input.inp', { type: 'date', id: 'excuseday', value: ui.excuseDay || missedDays[0] || dayBefore(td.day), max: td.day, 'aria-label': 'Day to excuse', on: { input: function (e) { ui.excuseDay = e.target.value; } } });
     var exWhy = h('input.inp', { type: 'text', id: 'excusewhy', maxLength: 80, placeholder: 'Why (e.g. sick, travel)', 'aria-label': 'Why', value: ui.excuseWhy || '', on: { input: function (e) { ui.excuseWhy = e.target.value; } } });
@@ -479,7 +553,7 @@
     alerts().forEach(function (a) { sec.appendChild(a); });
     if (has || kidDevices().length) sec.appendChild(timeCard());
     sec.appendChild(h('div.sechead', null, h('h2', { text: 'This week per app' }), h('small', { text: m.at ? 'Updated ' + ago(m.at) : '' })));
-    if (!has && !kidDevices().length) { sec.appendChild(h('div.card.empty', { text: 'His week shows up here after his laptop is connected (step 6).' })); return sec; }
+    if (!has && !kidDevices().length) { sec.appendChild(h('div.card.empty', { text: 'His week shows up here after his laptop is connected (step 6).' })); sec.appendChild(playerCard()); return sec; }
     var rep = withMirror(function () { return FW.weeklyReport(0); }) || { apps: {} };
     var table = h('div.week');
     APPS.forEach(function (a) {
@@ -497,10 +571,28 @@
     sec.appendChild(ticketsCard());
     sec.appendChild(walletCard());
     sec.appendChild(h('div.two', null, codesCard(), devicesCard()));
+    sec.appendChild(playerCard());
     return sec;
   }
+  // 1.3 (wallet 1.4.1): the Grown-up player, a PIN-gated second player in every app. Its numbers here are this laptop's
+  // own (the Hub shares this browser's storage with the apps); it never counts toward his time, rewards or reports.
+  function playerStats() {
+    var P = FW.player, s = null;
+    if (!P || typeof P.stats !== 'function') return null;
+    try { s = P.stats(); } catch (e) { return null; }
+    if (!s || typeof s !== 'object') return null;
+    var t = s.today || {}, n = function (x) { return typeof x === 'number' && isFinite(x) ? Math.max(0, Math.round(x)) : 0; };
+    return { minutes: n(t.minutes), lessons: n(t.lessons) };
+  }
+  function playerCard() {
+    var st = playerStats();
+    return h('div.card.small', { id: 'gplayer' }, h('h3', { text: 'Grown-up player' }),
+      h('p.small', { text: 'On any app, tap the 👤 badge and enter the family PIN to play as Grown-up. It never earns rewards and never counts toward his time or reports. Its progress stays on that device.' }),
+      st ? h('p.small', { id: 'gpstats' }, h('b', { text: 'This laptop today: ' }), st.minutes + ' min · ' + st.lessons + (st.lessons === 1 ? ' lesson' : ' lessons')) : null);
+  }
   var DAY = 86400000;
-  function appOfKey(k) { var m = /^(mathArena|langQuest|codeQuest|musicQuest)\./.exec(k || ''); return m ? { mathArena: 'Math Arena', langQuest: 'Language Quest', codeQuest: 'Code Quest', musicQuest: 'Music Quest' }[m[1]] : 'Family'; }
+  var KEY_APP = { mathArena: 'math', langQuest: 'language', codeQuest: 'code', musicQuest: 'music', grammarQuest: 'grammar', securityQuest: 'security' };
+  function appOfKey(k) { var m = /^(mathArena|langQuest|codeQuest|musicQuest|grammarQuest|securityQuest)\./.exec(k || ''); var a = m && (appById(KEY_APP[m[1]]) || LOOK[KEY_APP[m[1]]]); return a ? a.name : 'Family'; }
   function kb(n) { return Math.round((n || 0) / 1024) + ' KB'; }
   function healthMap() {
     var it = FS.mirror().items[K.health || 'familyApps.syncHealth.v1'], v = it && it.value, m = {};
@@ -520,6 +612,13 @@
     return out;
   }
   function done() { var it = FS.mirror().items[K.requestsDone]; return (it && it.value && it.value.done) || {}; }
+  // 1.3 (family-sync 1.3.1): grown-up requests travel on a v1 key and a v2 key (the v2 keys only updated tabs read); the
+  // lists here are their union, oldest first (same shapes; done status from requestsDone by id)
+  function requestsOf(keys) {
+    var seen = {}, out = [];
+    keys.forEach(function (k) { ((readJSON(k) || {}).requests || []).forEach(function (r) { if (r && r.id != null && !seen[r.id]) { seen[r.id] = 1; out.push(r); } }); });
+    return out.map(function (r, i) { return { r: r, i: i, t: Date.parse(r.at || '') || 0 }; }).sort(function (a, b) { return a.t - b.t || a.i - b.i; }).map(function (x) { return x.r; });
+  }
   function ticketsCard() {
     var tix = withMirror(function () { return FW.tickets(); }) || [];
     var approvals = (readJSON(K.ticketApprovals) || {}).approvals || [], d = done();
@@ -528,7 +627,7 @@
     if (!waiting.length) card.appendChild(h('p.muted', { text: 'No tickets waiting.' }));
     waiting.forEach(function (t) {
       var ap = approvals.filter(function (x) { return x.ticketId === t.id; })[0];
-      card.appendChild(h('div.ticket', null, h('span.temoji', { text: t.emoji || '🎟️' }), h('span.ttext', null, h('b', { text: t.rewardText || t.rewardId }), h('small', { text: 'from ' + (APPS.filter(function (a) { return a.id === t.app; })[0] || { name: t.app }).name + ' · ' + when(t.earnedAt) })),
+      card.appendChild(h('div.ticket', null, h('span.temoji', { text: t.emoji || '🎟️' }), h('span.ttext', null, h('b', { text: t.rewardText || t.rewardId }), h('small', { text: 'from ' + (appById(t.app) || { name: t.app }).name + ' · ' + when(t.earnedAt) })),
         ap ? h('span.pill', { text: d[ap.id] ? 'Approved ✔' : 'Approved · reaches his laptop on its next sync' }) : h('button.btn.primary', { text: 'Approve', 'data-ticket': t.id, on: { click: function () { FS.request('approve', { ticketId: t.id }); route(); } } })));
     });
     var used = tix.filter(function (t) { return t.status === 'used'; }).slice(0, 3);
@@ -537,12 +636,12 @@
   }
   function walletCard() {
     var bal = withMirror(function () { return FW.balance(); }) || {}, ev = withMirror(function () { return FW.events({ limit: 50 }); }) || [];
-    var reqs = ((readJSON(K.walletAdjust) || {}).requests || []).slice().reverse(), d = done();
-    var target = h('select.inp', { 'aria-label': 'What to adjust' }, APPS.map(function (a) { return h('option', { value: a.id, text: a.name + ' shards' }); }).concat([h('option', { value: 'tokens', text: 'Tokens 🪙' }), h('option', { value: 'rupees', text: 'Rupees' })]));
+    var reqs = requestsOf([K.walletAdjust, K.walletAdjust2 || 'familyApps.walletAdjust.v2']).slice().reverse(), d = done();
+    var target = h('select.inp', { 'aria-label': 'What to adjust' }, APPS.map(function (a) { return h('option', { value: a.id, text: a.name + ' · ' + a.shard + ' shards' }); }).concat([h('option', { value: 'tokens', text: 'Tokens 🪙' }), h('option', { value: 'rupees', text: 'Rupees' })]));
     var amount = h('input.inp.num', { type: 'number', value: 1, min: -50, max: 200, 'aria-label': 'Amount (use minus to take away)' });
     var reason = h('input.inp', { type: 'text', maxLength: 80, placeholder: 'Why (he sees this)', 'aria-label': 'Reason' });
     var card = h('div.card', { id: 'wallet' }, h('h3', { text: 'Wallet' }),
-      h('div.balances', null, APPS.map(function (a) { return h('span.bal', { style: '--app:' + a.color }, appIcon(a, 20), String(bal[a.id] || 0)); }), h('span.bal', null, h('img', { src: img('rupee_green'), alt: '', width: 20, height: 20 }), String(bal.rupees || 0) + ' rupees'), h('span.bal', { text: '🪙 ' + (bal.tokens || 0) + ' tokens' }), h('span.bal', { text: (bal.triforces || 0) + ' full Triforce' + (bal.triforces === 1 ? '' : 's') + ' (each one +' + (withMirror(function () { return FW.tokenSettings().triforceTokens; }) || 0) + ' 🪙, already counted)' })),
+      h('div.balances', null, APPS.map(function (a) { return h('span.bal', { style: '--app:' + a.color, 'data-app': a.id, title: a.name + ' · ' + a.shard + ' shards' }, appIcon(a, 20), String(bal[a.id] || 0)); }), h('span.bal', null, h('img', { src: img('rupee_green'), alt: '', width: 20, height: 20 }), String(bal.rupees || 0) + ' rupees'), h('span.bal', { text: '🪙 ' + (bal.tokens || 0) + ' tokens' }), h('span.bal', { text: (bal.triforces || 0) + ' full Triforce' + (bal.triforces === 1 ? '' : 's') + ' (each one +' + (withMirror(function () { return FW.tokenSettings().triforceTokens; }) || 0) + ' 🪙, already counted)' })),
       h('div.row.wrap.adjust', null, h('b', { text: '± Adjust' }), target, amount, reason, h('button.btn', { text: 'Send', on: { click: function () {
         var n = Math.round(Number(amount.value) || 0);
         if (!n) { say('wallet', 'Choose an amount (use a minus sign to take away).', true); return route(); }
@@ -550,7 +649,7 @@
         else FS.request('adjust', { app: target.value, amount: n, reason: reason.value.trim() || 'From a grown-up' });
         say('wallet', 'Sent. It is applied once on his laptop.'); route();
       } } })), msgFor('wallet'),
-      reqs.length ? h('p.small', null, 'Requests: ', reqs.slice(0, 5).map(function (r) { return h('span.pill' + (d[r.id] ? '' : '.wait'), { text: (r.amount > 0 ? '+' : '') + r.amount + ' ' + (r.app === 'rupees' ? 'rupees' : r.app) + (d[r.id] ? ' ✔' : ' · waiting') }); })) : null);
+      reqs.length ? h('p.small', null, 'Requests: ', reqs.slice(0, 5).map(function (r) { return h('span.pill' + (d[r.id] ? '' : '.wait'), { text: (r.amount > 0 ? '+' : '') + r.amount + ' ' + (r.app === 'rupees' ? 'rupees' : appById(r.app) ? appById(r.app).shard + ' shards' : r.app) + (d[r.id] ? ' ✔' : ' · waiting') }); })) : null);
     var tbl = h('table.ledger', null, h('thead', null, h('tr', null, ['When', 'App', 'What', 'Amount'].map(function (x) { return h('th', { text: x }); }))));
     var tb = h('tbody');
     var dl = withMirror(function () { return FW.daily ? FW.daily() : {}; }) || {}, rows = ev.map(function (e) { return { at: Date.parse(e.at) || 0, e: e }; });
@@ -574,7 +673,7 @@
     rows.forEach(function (r) {
       if (r.sum) { tb.appendChild(h('tr.sumrow', null, h('td', { colSpan: 4, text: r.sum }))); return; }
       var e = r.e;
-      var a = APPS.filter(function (x) { return x.id === e.app; })[0];
+      var a = appById(e.app);
       tb.appendChild(h('tr', { style: a ? '--rowc:' + a.color : null }, h('td', { text: when(e.at) }), h('td', { text: a ? a.name : e.app === 'family' ? 'All' : e.app }), h('td', { text: (e.kind === 'adjust' || e.tag === 'parent' ? 'Grown-up: ' : '') + (e.reason || e.kind) }), h('td.amt' + (e.amount < 0 ? '.neg' : ''), null, (e.amount > 0 ? '+' : '') + e.amount, e.kind === 'rupee' || e.kind === 'buy' ? h('img.ramt', { src: img('rupee_green'), alt: 'rupees', width: 14, height: 14 }) : null)));
     });
     tbl.appendChild(tb);
@@ -630,13 +729,13 @@
   function micCard() {
     var state = h('p.msg', { id: 'micstate' });
     var btn = h('button.btn.primary.big', { text: '🎤 Allow microphone', id: 'micbtn', on: { click: function () {
-      if (PREVIEW) { state.textContent = 'Preview: on his laptop Chrome asks once, for all 4 apps.'; return; }
+      if (PREVIEW) { state.textContent = 'Preview: on his laptop Chrome asks once, for ' + allApps() + '.'; return; }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { state.textContent = 'This browser has no microphone access.'; return; }
       btn.disabled = true; state.textContent = 'Chrome is asking… click Allow.';
-      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) { s.getTracks().forEach(function (t) { t.stop(); }); state.textContent = 'Microphone allowed ✔ (for all 4 apps on this site)'; btn.textContent = 'Microphone allowed ✔'; }, function () { btn.disabled = false; state.textContent = 'Not allowed. Click the 🔒 in the address bar › Microphone › Allow, then try again.'; });
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) { s.getTracks().forEach(function (t) { t.stop(); }); state.textContent = 'Microphone allowed ✔ (for ' + allApps() + ' on this site)'; btn.textContent = 'Microphone allowed ✔'; }, function () { btn.disabled = false; state.textContent = 'Not allowed. Click the 🔒 in the address bar › Microphone › Allow, then try again.'; });
     } } });
-    if (navigator.permissions && navigator.permissions.query && !PREVIEW) navigator.permissions.query({ name: 'microphone' }).then(function (p) { if (p.state === 'granted') { btn.textContent = 'Microphone allowed ✔'; state.textContent = 'Already allowed for all 4 apps.'; } }, function () {});
-    return h('div.card.mic', null, h('h3', { text: 'Microphone' }), h('p', { text: 'Language Quest and Music Quest listen when he speaks or plays. One permission covers all 4 apps.' }), btn, state);
+    if (navigator.permissions && navigator.permissions.query && !PREVIEW) navigator.permissions.query({ name: 'microphone' }).then(function (p) { if (p.state === 'granted') { btn.textContent = 'Microphone allowed ✔'; state.textContent = 'Already allowed for ' + allApps() + '.'; } }, function () {});
+    return h('div.card.mic', null, h('h3', { text: 'Microphone' }), h('p', { text: 'Language Quest and Music Quest listen when he speaks or plays. One permission covers ' + allApps() + '.' }), btn, state);
   }
   function renderKidHome() {
     var main = shell('Family apps', 'This laptop is connected to the family', true);
@@ -659,7 +758,7 @@
     main.appendChild(box);
     function mark(id, text, ok) { var li = document.getElementById(id); if (li) { li.textContent = text; li.className = ok === false ? 'bad' : 'ok'; } }
     FS.connect(Object.assign({}, j, { role: 'kid' })).then(function (rep) {
-      mark('j1', 'Family link saved for all 4 apps ✔', true);
+      mark('j1', 'Family link saved for ' + allApps() + ' ✔', true);
       var prog = rep.downloaded.length ? 'His progress restored from the family backup ✔' + (rep.backups.length ? ' (this laptop\'s older copy is kept)' : '') : rep.uploaded.length ? 'His progress on this laptop is kept and backed up ✔' : 'Progress ready ✔';
       mark('j2', prog, true);
       mark('j3', (rep.settings.length ? rep.settings.length + ' settings from the Family Hub ✔' : 'Settings ready ✔') + (FS.pinIsSet() ? ' · family PIN' : ''), true);
