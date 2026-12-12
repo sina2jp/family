@@ -4,7 +4,7 @@
  *  No names, emails or keys live in this code. */
 (function () {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   var FS = window.FamilySync, FW = window.FamilyWallet, QI = window.QuestInsights, IX = window.QUEST_INDEX || {};
   var root = document.getElementById('app');
   if (!FS || !FW || !QI || !root) { if (root) root.textContent = 'The Quest Hub could not load. Reload the page to try again.'; return; }
@@ -510,7 +510,7 @@
       return h('li', null, h('b', { text: g.title }), h('span', { text: [g.date ? niceDate(g.date) : '', g.result].filter(Boolean).join(' · ') || 'Done' }), canEdit() ? h('button.btn.link', { type: 'button', text: 'Edit', on: { click: function () { openGoal(g, kid); } } }) : null);
     })));
     var total = wk.minutes, parts = APP_IDS.filter(function (a) { return wk.apps[a]; }).map(function (a) { return LOOK[a].short + ' ' + wk.apps[a]; });
-    main.appendChild(h('section.card.week', null, h('h3', { text: 'This week' }), h('p', { text: total ? total + ' active minutes: ' + parts.join(' · ') : 'No active minutes yet this week.' })));
+    main.appendChild(h('section.card.week', null, h('h3', { text: 'This week' }), h('p', { text: total ? total + (total === 1 ? ' active minute: ' : ' active minutes: ') + parts.join(' · ') : 'No active minutes yet this week.' })));
     main.appendChild(questGrid(null, 'All quests'));
   }
   function statLine(s) { var t = (s && s.today) || {}, w = (s && s.week) || {}; return 'Today ' + (Math.round(Number(t.minutes) || 0)) + ' min · this week ' + (Math.round(Number(w.minutes) || 0)) + ' min, ' + (Math.round(Number(w.lessons) || 0)) + ' lessons'; }

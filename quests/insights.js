@@ -40,15 +40,27 @@
       }
     });
     if (!any && tot.codexPages) { any = true; counts.learning = num(tot.learning); counts.learned = num(tot.learned); counts.mastered = num(tot.mastered) + num(tot.confirmed); }
-    out.started = any || num(wk.problems) > 0;
+    var reports = arr(data.reports).filter(function (r) { return r && typeof r === 'object' && r.date; });
+    var tried = Object.keys(obj(progress.seen)).length;
+    var readN = num(obj(progress.reading).total) || num(tot.readN), readR = num(obj(progress.reading).right) || num(tot.readR), read = readN >= 8 ? pct(readR, readN) : null;
+    out.started = any || num(wk.problems) > 0 || reports.length > 0 || tried > 0 || readN > 0;
     if (!out.started) return out;
-    stat(out.stats, 'Mastered', counts.mastered); stat(out.stats, 'Passed', counts.learned); stat(out.stats, 'Learning', counts.learning);
+    if (any) { stat(out.stats, 'Mastered', counts.mastered); stat(out.stats, 'Passed', counts.learned); stat(out.stats, 'Learning', counts.learning); }
+    else if (tried) stat(out.stats, 'Problems tried', tried);
+    // first-try accuracy over the newest sessions (quests, races, mocks)
+    var rn = 0, rr = 0;
+    reports.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }).slice(0, 8).forEach(function (r) {
+      var items = arr(r.items);
+      rn += num(r.problems != null ? r.problems : r.questions != null ? r.questions : items.length);
+      rr += num(r.solved != null ? r.solved : r.correct != null ? r.correct : items.filter(function (it) { return it && (it.solved || it.right); }).length);
+    });
+    var lately = rn >= 10 ? pct(Math.min(rr, rn), rn) : null;
+    if (lately !== null) stat(out.stats, 'Right lately', lately + '%');
     // going well: the strands where most started pages are passed
     Object.keys(by).map(function (k) { return { k: k, s: by[k] }; })
       .filter(function (x) { return x.s.passed >= 2 && x.s.passed / x.s.started >= 0.75; })
       .sort(function (a, b) { return b.s.passed - a.s.passed; }).slice(0, 2)
       .forEach(function (x) { out.good.push((strands[x.k] || x.k) + ': ' + x.s.passed + ' of ' + x.s.started + ' pages passed'); });
-    var readN = num(obj(progress.reading).total) || num(tot.readN), readR = num(obj(progress.reading).right) || num(tot.readR), read = readN >= 8 ? pct(readR, readN) : null;
     if (read !== null) { stat(out.stats, 'Careful reading', read + '%'); if (read >= 85) out.good.push('Careful reading: ' + read + '% of read-checks right'); }
     var mocks = obj(tot.mocks), bestMini = num(mocks.mini);
     if (bestMini) { stat(out.stats, 'Best mini mock', bestMini + '/12'); if (bestMini >= 9) out.good.push('Mini mock: best ' + bestMini + ' of 12'); }
@@ -56,11 +68,18 @@
     hard.sort(function (a, b) { return b.score - a.score; }).slice(0, 3).forEach(function (x) { out.focus.push(x.text); });
     var cb = obj(tot.comeback);
     Object.keys(areas).map(function (a) { return { a: a, v: cb[a] }; })
+      .filter(function (x) { return typeof x.v === 'number' && x.v >= 80; })
+      .sort(function (a, b) { return b.v - a.v; }).slice(0, 1)
+      .forEach(function (x) { out.good.push(areas[x.a] + ': ' + Math.round(x.v) + '% right lately'); });
+    if (lately !== null && lately >= 85) out.good.push('Recent sessions: ' + lately + '% right');
+    Object.keys(areas).map(function (a) { return { a: a, v: cb[a] }; })
       .filter(function (x) { return typeof x.v === 'number' && x.v < 60; })
       .sort(function (a, b) { return a.v - b.v; }).slice(0, 2)
       .forEach(function (x) { out.focus.push(areas[x.a] + ': ' + Math.round(x.v) + '% right lately'); });
     if (read !== null && read < 75) out.focus.push('Careful reading: ' + read + '% of read-checks right. Restate what the question asks before solving');
     if (bestMini && bestMini < 7) out.focus.push('Mini mock: best ' + bestMini + ' of 12. Review the missed questions together');
+    if (lately !== null && lately < 60) out.focus.push('Recent sessions: ' + lately + '% right. Go over the missed problems one by one');
+    if (!any && !hard.length) out.focus.unshift('No lesson page passed yet. Do the 20-minute Today path each day and bring the first hard page to the session');
     return out;
   }
 
