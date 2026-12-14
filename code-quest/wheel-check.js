@@ -145,18 +145,20 @@
   }
 
   // ---------- link helpers ----------
-  var hashSet = false;
+  // Load Robot Trials directly (with ?wheels=1 it creates the robot link as soon as it loads), so the bench also
+  // works on a device that is still on Code Quest's first "What should I call you?" screen.
+  var loadAsked = false;
   async function needLink(ms) {
     var t = now();
     while (now() - t < (ms || 25000)) {
       if (L() && typeof L().live === "function") return L();
-      if (!hashSet && now() - t > 2000 && !/^#\/trials\/program/.test(location.hash)) {
-        hashSet = true;
-        location.hash = "#/trials/program/code";
+      if (!loadAsked && typeof window.CQ_LOAD_TRIALS === "function") {
+        loadAsked = true;
+        try { window.CQ_LOAD_TRIALS().catch(function (e) { log("Robot Trials did not load: " + ((e && e.message) || e)); }); } catch (e) {}
       }
       await sleep(250);
     }
-    throw new Error("The robot link did not load. Sign in, then open this link again.");
+    throw new Error("The robot link did not load. Check the internet connection, then reload this page.");
   }
   async function waitIdle(ms) {
     var t = now();
