@@ -6,7 +6,7 @@ A learning web app that teaches **vibe coding** (building software by describing
 
 ## v3.8.2: robot test bench for grown-ups (Dec 13 2026, family edition only)
 - **Open:** `code-quest/?wheels=1#/trials/program/code`. Nothing changes for kids; `wheel-check.js` loads only with `?wheels=1`.
-- **Steps:** 1 Connect robot (a person picks it in Chrome's list) → 2 tick "Wheels are off the ground" → 3 **Run all tests**: Hello program, a 2.6 KB program sent while the robot restarts, Stop, then the **wheel-sensor test**.
+- **Steps:** 1 Connect robot (a person picks it in Chrome's list) → 2 tick "Wheels will be in the air" (robot on an upside-down mug, jar or small box, or held up by hand; a 5 s countdown comes before the wheels spin) → 3 **Run all tests**: Hello program, a 2.6 KB program sent while the robot restarts, Stop, then the **wheel-sensor test**.
 - **Wheel-sensor test:** it switches the robot to Live mode and runs each motor at +30% and −30% for 1.5 s. Both encoders (`EM_get_angle`) are read over Bluetooth throughout, and then the robot goes back to upload mode. Verdicts:
   - normal: counts up at +, down at −, both wheels about equal
   - **counts the same way whichever way the wheel turns** (one dead encoder channel)

@@ -1,6 +1,6 @@
 /* Code Quest robot test bench (for grown-ups). Opens only with ?wheels=1 in the address.
    1. Connect robot (a person picks the robot in Chrome's list).
-   2. Tick "Wheels are off the ground".
+   2. Tick "Wheels will be in the air" (robot on an upside-down mug, jar or small box, or held up by hand).
    3. Run all tests: Bluetooth tests (Hello, a big program sent while the robot restarts, Stop), then the
       wheel-sensor test: each motor turns both ways at 30% power for 1.5 s while both wheel sensors are read
       over Bluetooth in Live mode. The result and a copy-ready report stay on this page.
@@ -80,10 +80,10 @@
     ui.report = el("textarea", { id: "wcb-report", readonly: "readonly", "aria-label": "Report" });
     ui.min = el("button", { id: "wcb-min", "aria-label": "Minimize", text: "–" });
     ui.body = el("div", { class: "wcb-body" }, [
-      el("p", { class: "wcb-note", text: "For grown-ups. USB cable out. The wheel test spins the wheels: put the robot on books with both wheels in the air." }),
+      el("p", { class: "wcb-note", text: "For grown-ups. USB cable out. The wheel test spins both wheels, so they must touch nothing: set the robot on an upside-down mug, jar or small box, or hold it up by its body when the countdown starts (fingers away from the wheels)." }),
       ui.status,
       el("div", { class: "wcb-row" }, [ui.connect]),
-      el("label", { class: "wcb-check" }, [ui.up, el("span", { text: "2. Wheels are off the ground (robot on books)" })]),
+      el("label", { class: "wcb-check" }, [ui.up, el("span", { text: "2. Wheels will be in the air for the wheel test (robot on a mug/box, or held up)" })]),
       el("div", { class: "wcb-row" }, [ui.all, ui.wheels, ui.watch, ui.stop]),
       ui.live,
       ui.result,
@@ -316,6 +316,7 @@
 
   async function planB() {
     log("Plan B: the robot runs the wheel test on its own (it starts 4 s after the send) and shows the numbers on its screen.");
+    if (ui.live) ui.live.textContent = "\u23F3 Lift the robot now: it spins its wheels on its own in about 10 s, for about 10 s";
     var r = await L().test("wheels");
     if (!r || !r.ok) {
       log("Plan B send failed (" + (r && r.reason) + ")");
@@ -327,6 +328,7 @@
       if (rows && rows.length >= 4) break;
       await sleep(500);
     }
+    if (ui.live) ui.live.textContent = "\u2714 Wheel test done: you can put the robot down.";
     if (rows && rows.length >= 4) {
       log("Plan B numbers came back over Bluetooth.");
       return judge(
@@ -354,7 +356,7 @@
 
   async function runWheels() {
     if (!wheelsUp) {
-      log("Tick “Wheels are off the ground” first: the wheels will spin.");
+      log("Tick “Wheels will be in the air” first: the wheels will spin.");
       return { ok: false, reason: "wheels-not-up" };
     }
     abort = false;
@@ -371,6 +373,14 @@
       await waitIdle(15000);
       return planB();
     }
+    for (var c = 5; c > 0; c--) {
+      if (abort) return { ok: false, plan: "A", reason: "stopped" };
+      var msg = "\u23F3 Lift the robot now: wheels spin in " + c + " s";
+      log(msg);
+      if (ui.live) ui.live.textContent = msg;
+      await sleep(1000);
+    }
+    if (ui.live) ui.live.textContent = "\u{1F6DE} Wheels spinning\u2026 keep the robot up until \u201CDone\u201D";
     var runs = [];
     try {
       for (var i = 0; i < STEPS.length; i++) {
@@ -382,10 +392,12 @@
       log("Wheel test stopped: " + e.message);
       await motorsOff();
       await liveExit();
+      if (ui.live) ui.live.textContent = "Wheel test stopped: you can put the robot down.";
       return { ok: false, plan: "A", reason: e.message, runs: runs };
     }
     await motorsOff();
     await liveExit();
+    if (ui.live) ui.live.textContent = "\u2714 Wheel test done: you can put the robot down.";
     return judge(runs, "A");
   }
 
@@ -409,7 +421,7 @@
     var w = r.wheels;
     if (w && w.ok) {
       lines.push(
-        "How: robot on books with both wheels in the air; each motor driven at +" + w.power + "% and −" + w.power + "% power for " + w.runMs / 1000 + " s;",
+        "How: robot lifted so both wheels turned freely in the air; each motor driven at +" + w.power + "% and −" + w.power + "% power for " + w.runMs / 1000 + " s;",
         "     the motor's built-in encoder angle was read over Bluetooth before and after each run" + (w.plan === "B" ? " (by a program on the robot)" : "") + ".",
         "",
         "Motor (port)".padEnd(16) + ("+" + w.power + "% power").padEnd(12) + ("−" + w.power + "% power").padEnd(12) + "Result"
@@ -493,7 +505,7 @@
         var r = { at: new Date().toISOString(), robot: robotName() };
         r.bluetooth = await runBluetooth();
         if (wheelsUp) r.wheels = await runWheels();
-        else log("Wheel test skipped: tick “Wheels are off the ground”, then press “Wheel test only”.");
+        else log("Wheel test skipped: tick “Wheels will be in the air”, then press “Wheel test only”.");
         save(r);
         log("Done. The report is below.");
         return r;
