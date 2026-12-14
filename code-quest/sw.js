@@ -1,7 +1,7 @@
 /* Code Quest service worker (56555440e6af) */
-const CACHE = 'pq-code-family-2d5b7ee699df';
-const FILES = ["./","README.md","app.css","app.js","family-sync.js","family-wallet.js","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","kit/fonts/OFL-licenses.txt","kit/music.js","kit/ocarina.js","kit/pack.js","kit/skin.js","manifest.webmanifest","pq-hold-tokens.js","pq-nosync.js","pq-prelude.js","pq-snapshot.js","pq-sync.js","templates/arcade-shooter.html","templates/platformer.html","templates/puzzle-match.html","templates/temple-adventure.html","trials.js"];
-const NETWORK_FIRST = ['./', 'index.html', 'app.js', 'app.css', 'trials.js', 'pq-prelude.js', 'pq-sync.js', 'pq-nosync.js'];
+const CACHE = 'pq-code-family-10cec091c4b2';
+const FILES = ["./","README.md","app.css","app.js","family-sync.js","family-wallet.js","icons/apple-touch-icon.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","kit/fonts/OFL-licenses.txt","kit/music.js","kit/ocarina.js","kit/pack.js","kit/skin.js","manifest.webmanifest","pq-hold-tokens.js","pq-nosync.js","pq-prelude.js","pq-snapshot.js","pq-sync.js","templates/arcade-shooter.html","templates/platformer.html","templates/puzzle-match.html","templates/temple-adventure.html","trials.js","wheel-check.js"];
+const NETWORK_FIRST = ['./', 'index.html', 'app.js', 'app.css', 'trials.js', 'pq-prelude.js', 'pq-sync.js', 'pq-nosync.js', 'wheel-check.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('pq-code-family-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

@@ -4,6 +4,27 @@ A learning web app that teaches **vibe coding** (building software by describing
 
 > Fan art inspired by The Legend of Zelda: Ocarina of Time. Not affiliated with or endorsed by Nintendo.
 
+## v3.8.2: robot test bench for grown-ups (Dec 13 2026, family edition only)
+- **Open:** `code-quest/?wheels=1#/trials/program/code`. Nothing changes for kids; `wheel-check.js` loads only with `?wheels=1`.
+- **Steps:** 1 Connect robot (a person picks it in Chrome's list) → 2 tick "Wheels are off the ground" → 3 **Run all tests**: Hello program, a 2.6 KB program sent while the robot restarts, Stop, then the **wheel-sensor test**.
+- **Wheel-sensor test:** it switches the robot to Live mode and runs each motor at +30% and −30% for 1.5 s. Both encoders (`EM_get_angle`) are read over Bluetooth throughout, and then the robot goes back to upload mode. Verdicts:
+  - normal: counts up at +, down at −, both wheels about equal
+  - **counts the same way whichever way the wheel turns** (one dead encoder channel)
+  - silent, reversed, uneven, or weak (under 60% of the other wheel)
+- **Report:** a copy-ready report (for a warranty email) stays on the page (`codeQuest.wheelCheck.v1`). There is also "Watch wheels live" (turn a wheel by hand) and "■ Stop motors".
+- **Plan B:** if Live mode never answers, the robot runs the same test as a program and shows the numbers on its screen; if `print()` reaches the laptop, the page reads them too.
+- **Robot link:**
+  - Adds `liveRun` / `liveExit`. A link drop or restart in Live mode reconnects quietly, and an upload resets Live mode.
+  - `window.CQRobotLink` gains `connect`, `live` (allowlist: `EM_reset_angle` / `EM_get_angle` / `EM_get_speed` / `EM_stop` / `drive_power` up to ±60%, `1+1`), `liveExit`, `test("hello"|"big"|"wheels")`, `stop`, `sinceSend`.
+  - `window.CQWheelCheck` runs the same steps from the console.
+- **Send fixes (for everyone):**
+  - A Send pressed right after "Sent" now waits. The robot has said it restarts but Bluetooth hasn't dropped yet, so the send waits up to 3 s for the drop and the quiet reconnect. Before, this failed and left the robot disconnected.
+  - A send that loses the Bluetooth link now reconnects by itself.
+- **Checks:**
+  - Simulated robot: healthy, a left sensor that reads −¼ both ways, a robot that restarts when it changes mode, and a robot whose Live mode never answers (Plan B).
+  - Node: 9/9 new tests and 11/11 earlier tests pass. Chrome: 5/5 scenarios, 0 console errors.
+  - The real robot run is still to come.
+
 ## v3.8.1: Bluetooth link rebuilt (Dec 13 2026)
 - **Connecting:** up to 12 s per try and 3 tries (was 4 s and 1 try); Chrome's robot list always opens (no early "Bluetooth is off" guess); a robot this page already holds is reused instead of being called busy.
 - **Sending over Bluetooth:** one frame at a time, each confirmed by the robot (ACK) before the next (the cable keeps 4 in flight). Writes go out in 20-byte pieces without response by default; with response, then one write per frame, are the fallbacks. The plan that worked is remembered per robot (`codeQuest.robotBle.v2`).
