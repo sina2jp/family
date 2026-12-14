@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Save a copy of this device's quest data</title>
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#101a2a;--ink:#eef3fb;--mut:#9fb0c9;--line:#273549;--card:#172338;--gold:#f4a922;--good:#8ad7a0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:24px}
+main{max-width:720px;margin:auto}
+h1{font-size:26px;margin:0 0 6px}
+p.sub{color:var(--mut);margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:0 0 16px}
+.btn{background:var(--gold);color:#20170a;border:0;border-radius:999px;padding:12px 22px;font:inherit;font-weight:700;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:default}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+td{padding:4px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.k{color:var(--mut);padding-right:12px;white-space:nowrap}
+.ok{color:var(--good);font-weight:600}
+.warn{color:var(--gold);font-weight:600}
+code{background:#0b1322;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px}
+</style>
+</head><body><main>
+<h1>Save a copy of this device's quest data</h1>
+<p class="sub">This page only reads. It changes nothing and sends nothing anywhere.</p>
+
+<div class="card">
+  <div id="summary">Reading…</div>
+  <p style="margin:14px 0 0"><button class="btn" id="save">Save the file</button></p>
+  <p class="sub" style="margin:10px 0 0">You get one <code>.json</code> file. Keep it somewhere safe. It is the way back.</p>
+</div>
+
+<div class="card">
+  <strong>What's in here</strong>
+  <table id="detail"></table>
+</div>
+</main>
+<script>
+(function () {
+  var ls = window.localStorage, rows = [], all = {}, total = 0;
+  try {
+    for (var i = 0; i < ls.length; i++) {
+      var k = ls.key(i), v = ls.getItem(i === -1 ? '' : k);
+      all[k] = v; total += (k.length + (v ? v.length : 0));
+    }
+  } catch (e) {}
+  var keys = Object.keys(all).sort();
+  var groups = {};
+  keys.forEach(function (k) { var g = (k.split('.')[0] || 'other'); groups[g] = (groups[g] || 0) + 1; });
+
+  var snap = all['familyApps.preSwitchover.v1'];
+  var flag = all['familyApps.preSwitchover.status.v1'];
+  var snapNote = '';
+  if (snap) {
+    try { var s = JSON.parse(snap); snapNote = '<span class="ok">A first-load snapshot is already stored</span> (' + s.keys + ' keys, taken ' + (s.at || '').slice(0, 16).replace('T', ' ') + ').'; }
+    catch (e) { snapNote = '<span class="ok">A first-load snapshot is stored.</span>'; }
+  } else if (flag) {
+    try { var f = JSON.parse(flag); snapNote = f.status === 'nothing-to-save'
+      ? 'No snapshot needed here: this browser had no quest data.'
+      : '<span class="warn">No first-load snapshot was taken</span> (' + (f.reason || f.status) + ').'; } catch (e) {}
+  } else {
+    snapNote = 'No first-load snapshot yet — the new apps have not been opened in this browser.';
+  }
+
+  document.getElementById('summary').innerHTML =
+    '<strong>' + keys.length + ' stored items</strong>, about ' + Math.max(1, Math.round(total / 1024)) + ' KB.<br>' + snapNote;
+
+  var t = document.getElementById('detail');
+  Object.keys(groups).sort().forEach(function (g) {
+    var tr = document.createElement('tr');
+    var a = document.createElement('td'); a.className = 'k'; a.textContent = g;
+    var b = document.createElement('td'); b.textContent = groups[g] + (groups[g] === 1 ? ' item' : ' items');
+    tr.appendChild(a); tr.appendChild(b); t.appendChild(tr);
+  });
+  if (!keys.length) { var tr = document.createElement('tr'); var td = document.createElement('td');
+    td.textContent = 'Nothing stored for this address in this browser.'; tr.appendChild(td); t.appendChild(tr); }
+
+  document.getElementById('save').onclick = function () {
+    var payload = { what: 'quest data backup', origin: location.origin, takenAt: new Date().toISOString(), itemCount: keys.length, items: all };
+    var blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'quest-data-' + location.hostname + '-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  };
+})();
+</script>
+</body></html>
